@@ -30,9 +30,9 @@ pub(super) struct Refresh {
     pub listed: usize,
     /// The mailbox's first listing this session: the account's address comes with it.
     pub first: bool,
-    /// A JMAP account: an empty store starts from one batched request
+    /// The account lists at once (`lists_at_once`): an empty store starts from its snapshot
     /// (`mailstore::initial_page`), and the feed is always asked for counts.
-    pub jmap: bool,
+    pub at_once: bool,
     /// The account's address as settings know it, so a first listing need not ask.
     pub known_email: Option<String>,
     /// No labels are known (`Nimbra::needs_listing_labels`): asked for with the list.
@@ -63,14 +63,14 @@ pub(super) struct Refreshed {
 
 impl Refresh {
     /// Brings the store up to date and lists the mailbox's first rows from it. An empty
-    /// JMAP store's first listing, which someone is waiting on, is one request ahead of the
+    /// such store's first listing, which someone is waiting on, is one request ahead of the
     /// account's others: the address, labels, counts and feed point with the first page.
     /// Otherwise the change feed is read, then the page; a label list that fails to come
     /// is left for next time. Blocking (network).
     pub fn load(self, client: &Client, db: &MailStore) -> Result<Refreshed> {
         let label = self.label.as_deref();
-        // A first JMAP page lists conversations: not when messages are listed.
-        if self.jmap
+        // A first snapshot page lists conversations: not when messages are listed.
+        if self.at_once
             && !self.messages
             && self.first
             && self.need_labels
@@ -102,9 +102,9 @@ impl Refresh {
             None => self.known_ids,
         };
         // Counted when the feed brings a change. Due ones (never counted on this connection,
-        // or not for a while) are counted once the page is shown; a JMAP snapshot predates
-        // the page, and its counts are one request, so JMAP counts with the change feed.
-        let after = !self.jmap && listing::counts_due(client, &ids);
+        // or not for a while) are counted once the page is shown; a snapshot predates
+        // the page, and its counts are one request, so they come with the change feed.
+        let after = !self.at_once && listing::counts_due(client, &ids);
         let wanted: &[String] = if after { &[] } else { &ids };
         // Looked at by this sync and each check after it, while it is open.
         client.watch_open(Some((self.view, label)));
@@ -172,7 +172,7 @@ mod tests {
             below: HashSet::new(),
             listed: 0,
             first,
-            jmap: true,
+            at_once: true,
             known_email: Some("known@example.com".into()),
             need_labels,
             known_ids: listing::count_ids([]),
@@ -213,7 +213,7 @@ mod tests {
         let client: Arc<mail::Client> = fake.clone();
         let db = MailStore::temp();
         let mut asked = refresh(false, false, false);
-        asked.jmap = false;
+        asked.at_once = false;
         asked.known_ids = listing::count_ids(["Label_1"]);
         let done = asked.load(&*client, &db).unwrap();
         // Not before the page: once it is shown, every label.
@@ -227,7 +227,7 @@ mod tests {
         // Counted: the next check asks for nothing more.
         mail::Provider::counts(&*client, &after);
         let mut again = refresh(false, false, false);
-        again.jmap = false;
+        again.at_once = false;
         again.known_ids = after;
         assert!(again.load(&*client, &db).unwrap().count_after.is_none());
     }

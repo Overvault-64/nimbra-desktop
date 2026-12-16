@@ -1346,6 +1346,7 @@ mod tests {
             oauth: None,
             aliases: Vec::new(),
             jmap: None,
+            tuta: false,
             space: None,
             own: Default::default(),
         };

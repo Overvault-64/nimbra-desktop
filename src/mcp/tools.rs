@@ -221,7 +221,7 @@ pub struct AccountsOut {
 #[derive(Serialize, JsonSchema)]
 pub struct AccountOut {
     pub email: String,
-    /// gmail, microsoft, imap or jmap.
+    /// gmail, microsoft, imap, jmap or tuta.
     pub kind: String,
     /// What assistants may do there: read, triage, drafts or send (each includes the ones
     /// before it).

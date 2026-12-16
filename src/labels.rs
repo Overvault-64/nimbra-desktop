@@ -75,9 +75,10 @@ impl Nimbra {
     }
 
     /// Whether a listing of the open mailbox should bring the account's labels with it:
-    /// none are known yet. For a JMAP account, not once a listing (or `refresh_labels`) has
-    /// asked this session, as one with no folders of its own is listed with none: asked
-    /// every time, each check would ask again. `refresh_labels` still picks up new ones.
+    /// none are known yet. For an account that lists them with its first page
+    /// (`lists_at_once`), not once a listing (or `refresh_labels`) has asked this session,
+    /// as one with no folders of its own is listed with none: asked every time, each check
+    /// would ask again. `refresh_labels` still picks up new ones.
     pub(super) fn needs_listing_labels(&self) -> bool {
         listing_wants_labels(
             self.labels.is_empty(),
@@ -87,13 +88,13 @@ impl Nimbra {
         )
     }
 
-    /// The labels a listing brought (`needs_listing_labels`). For a JMAP account, marked as
-    /// asked this session, so the next check does not ask again for a list that may be
-    /// empty, and `refresh_labels` waits its few minutes.
+    /// The labels a listing brought (`needs_listing_labels`). For an account that lists them
+    /// with its first page, marked as asked this session, so the next check does not ask again
+    /// for a list that may be empty, and `refresh_labels` waits its few minutes.
     pub(super) fn take_listing_labels(&mut self, labels: Vec<mail::Label>) {
         self.labels = labels;
         self.labels_listed = true;
-        if self.kind_of(&self.account_id) == Some(AccountKind::Jmap) {
+        if lists_at_once(self.kind_of(&self.account_id)) {
             self.labels_asked = Some((std::time::Instant::now(), self.account_gen));
         }
     }
@@ -195,11 +196,11 @@ impl Nimbra {
         let due: Vec<(String, Arc<mail::Client>, AliasSource)> = self
             .settings
             .on_accounts()
-            // Gmail's own API and JMAP's identities: IMAP and Microsoft list none.
+            // Gmail's own API and JMAP's identities: the others list none.
             .filter_map(|a| match a.kind() {
                 AccountKind::Gmail => Some((a, AliasSource::Gmail)),
                 AccountKind::Jmap => Some((a, AliasSource::Jmap)),
-                AccountKind::Imap | AccountKind::Microsoft => None,
+                AccountKind::Imap | AccountKind::Microsoft | AccountKind::Tuta => None,
             })
             .filter(|(a, _)| {
                 self.send_as_asked
@@ -565,15 +566,17 @@ impl Nimbra {
         })
     }
 
-    /// Whether `account`'s labels are folders holding their mail (a server of its own that
-    /// is not Gmail's): deleting one deletes the mail in it.
-    pub(super) fn folders_hold_mail(&self, account: &str) -> bool {
-        self.settings
-            .accounts
-            .iter()
-            .find(|a| a.id == account)
-            .and_then(|a| a.servers.as_ref())
-            .is_some_and(|servers| !servers.is_gmail())
+    /// Whether `account`'s label is a folder holding its mail (on a server of its own that
+    /// is not Gmail's, or a Tuta folder): deleting it deletes the mail in it.
+    pub(super) fn folder_holds_mail(&self, account: &str, label: &str) -> bool {
+        crate::tuta::is_folder(label)
+            || self
+                .settings
+                .accounts
+                .iter()
+                .find(|a| a.id == account)
+                .and_then(|a| a.servers.as_ref())
+                .is_some_and(|servers| !servers.is_gmail())
     }
 
     /// The accounts a label of every account's can be deleted from, each a row to pick or
@@ -604,7 +607,7 @@ impl Nimbra {
                     .find(|a| a.id == *account)
                     .map(|a| a.email.clone())
                     .unwrap_or_else(|| account.clone());
-                let detail = if self.folders_hold_mail(account) && !tag {
+                let detail = if !tag && self.folder_holds_mail(account, id) {
                     t!("labels-delete-folder-detail")
                 } else {
                     t!("labels-delete-label-detail")
@@ -3181,10 +3184,10 @@ pub(super) fn renamed_path(name: &str, old: &str, new: &str) -> Option<String> {
     }
 }
 
-/// `Nimbra::needs_listing_labels`: no labels known, and for a JMAP account (`kind`) none
-/// asked for this session (`asked`).
+/// `Nimbra::needs_listing_labels`: no labels known, and for an account that lists them
+/// with its first page (`lists_at_once`, by `kind`) none asked for this session (`asked`).
 fn listing_wants_labels(none_known: bool, kind: Option<AccountKind>, asked: bool) -> bool {
-    none_known && (kind != Some(AccountKind::Jmap) || !asked)
+    none_known && (!lists_at_once(kind) || !asked)
 }
 
 #[cfg(test)]
@@ -3213,6 +3216,7 @@ mod listing_labels_tests {
             Some(AccountKind::Microsoft),
             Some(AccountKind::Imap),
             Some(AccountKind::Jmap),
+            Some(AccountKind::Tuta),
             None,
         ] {
             assert!(listing_wants_labels(true, kind, false), "{kind:?}");
@@ -3222,8 +3226,10 @@ mod listing_labels_tests {
     }
 
     #[test]
-    fn a_jmap_account_with_no_folders_is_not_asked_at_every_check() {
-        assert!(!listing_wants_labels(true, Some(AccountKind::Jmap), true));
+    fn an_account_with_no_folders_is_not_asked_at_every_check() {
+        for kind in [AccountKind::Jmap, AccountKind::Tuta] {
+            assert!(!listing_wants_labels(true, Some(kind), true), "{kind:?}");
+        }
         // The others have labels or folders of their own: asked until some come.
         for kind in [
             AccountKind::Gmail,

@@ -546,9 +546,9 @@ impl Nimbra {
             SideAction::NewInside => (glyph, t!("actions-menu-new-label-inside"), t.text2),
             SideAction::MoveUp => ("up", t!("actions-menu-move-up"), t.text2),
             SideAction::MoveDown => ("down", t!("actions-menu-move-down"), t.text2),
-            SideAction::Delete if folders => ("trash", t!("actions-menu-delete-folder"), t.rose),
-            SideAction::Delete if tag => ("trash", t!("actions-menu-delete-tag"), t.rose),
-            SideAction::Delete => ("trash", t!("actions-menu-delete-label"), t.rose),
+            SideAction::Delete if folders => ("trash", t!("actions-menu-delete-folder"), t.red),
+            SideAction::Delete if tag => ("trash", t!("actions-menu-delete-tag"), t.red),
+            SideAction::Delete => ("trash", t!("actions-menu-delete-label"), t.red),
             SideAction::Hide => ("eye", t!("actions-menu-hide-from-sidebar"), t.text2),
             SideAction::Show => ("eye", t!("actions-menu-show-in-sidebar"), t.text2),
             SideAction::ResetOrder => {
@@ -564,7 +564,7 @@ impl Nimbra {
                     Some(mail::Bin::Spam) => "spam",
                     _ => "trash",
                 };
-                ("trash", t!("actions-menu-empty-bin", bin = bin), t.rose)
+                ("trash", t!("actions-menu-empty-bin", bin = bin), t.red)
             }
         }
     }

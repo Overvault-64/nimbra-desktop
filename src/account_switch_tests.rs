@@ -311,7 +311,7 @@ fn send_from(
     own: gpui::AnyWindowHandle,
 ) {
     nimbra.update(cx, |nimbra, cx| {
-        nimbra.on_desk(Some(own), cx, |nimbra, cx| nimbra.send_mail(cx));
+        nimbra.on_desk(Some(own), cx, |nimbra, cx| nimbra.send_mail(false, cx));
     });
     let undo = undo_time(nimbra, cx);
     wait(cx, undo + Duration::from_secs(2));

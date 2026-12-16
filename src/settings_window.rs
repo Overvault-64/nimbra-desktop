@@ -547,16 +547,22 @@ pub(super) struct SettingsWindow {
     _subscriptions: Vec<gpui::Subscription>,
 }
 
-/// Prefer the active account, falling back to the first enabled one.
-/// Both the pencil and picture picker require an enabled account.
-fn enabled_account_index(n: &Nimbra) -> usize {
+/// Prefer the active account, falling back to the first enabled one with the setting.
+fn account_index(
+    n: &Nimbra,
+    accepts: impl Fn(&crate::settings::AccountRef) -> bool,
+) -> Option<usize> {
     n.settings
         .accounts
         .iter()
         .enumerate()
-        .filter(|(_, a)| !n.settings.off_accounts.contains(&a.id))
+        .filter(|(_, a)| !n.settings.is_off(&a.id) && accepts(a))
         .min_by_key(|(_, a)| a.id != n.account_id)
-        .map_or(0, |(index, _)| index)
+        .map(|(index, _)| index)
+}
+
+fn enabled_account_index(n: &Nimbra) -> usize {
+    account_index(n, |_| true).unwrap_or(0)
 }
 
 fn edit_account_target(n: &Nimbra) -> gpui::ElementId {
@@ -567,22 +573,42 @@ fn has_account(n: &Nimbra) -> bool {
     n.settings.on_accounts().next().is_some()
 }
 
-/// Gmail, signed in with Google or over IMAP: its folders are labels, so an account's page
-/// offers only Archive among the mailbox behaviors (`mailboxes_group`).
-fn is_gmail(account: &crate::settings::AccountRef) -> bool {
-    account.kind() == AccountKind::Gmail || account.servers.as_ref().is_some_and(|s| s.is_gmail())
+/// The inbox categories, which nothing sorts a Tuta account's mail into.
+fn categories_account_index(n: &Nimbra) -> Option<usize> {
+    account_index(n, |a| !a.tuta)
 }
 
-/// The first enabled account that isn't Gmail, the current one first: the account whose
-/// page has Trash, Spam, Sent and Drafts.
+fn has_categories_account(n: &Nimbra) -> bool {
+    categories_account_index(n).is_some()
+}
+
+fn categories_account_target(n: &Nimbra) -> gpui::ElementId {
+    ("edit-account", categories_account_index(n).unwrap_or(0)).into()
+}
+
+/// Tuta uses its system folders. Gmail can add a label on archive.
+fn mailbox_roles(account: &crate::settings::AccountRef) -> &'static [mail::Role] {
+    if account.tuta {
+        &[]
+    } else if account.kind() == AccountKind::Gmail
+        || account.servers.as_ref().is_some_and(|s| s.is_gmail())
+    {
+        &[mail::Role::Archive]
+    } else {
+        &crate::settings::Mailboxes::ROLES
+    }
+}
+
+fn mailbox_account_index(n: &Nimbra) -> Option<usize> {
+    account_index(n, |a| !mailbox_roles(a).is_empty())
+}
+
+fn mailbox_account_target(n: &Nimbra) -> gpui::ElementId {
+    ("edit-account", mailbox_account_index(n).unwrap_or(0)).into()
+}
+
 fn folder_account_index(n: &Nimbra) -> Option<usize> {
-    n.settings
-        .accounts
-        .iter()
-        .enumerate()
-        .filter(|(_, a)| !n.settings.off_accounts.contains(&a.id) && !is_gmail(a))
-        .min_by_key(|(_, a)| a.id != n.account_id)
-        .map(|(index, _)| index)
+    account_index(n, |a| mailbox_roles(a).contains(&mail::Role::Trash))
 }
 
 /// Search's way to the account whose page has a folder-only mailbox behavior.
@@ -7176,6 +7202,10 @@ impl SettingsWindow {
         let (provider, provider_name) = provider_of(&account);
         let microsoft = provider == Provider::Microsoft && account.oauth.is_some();
         let (label, detail) = match (&account.jmap, &account.servers) {
+            _ if account.tuta => (
+                t!("settings-account-sign-in-again"),
+                t!("settings-account-tuta-detail"),
+            ),
             (Some(server), _) if server.is_fastmail() => (
                 t!("settings-account-new-token"),
                 t!("settings-account-token-detail"),
@@ -7245,27 +7275,29 @@ impl SettingsWindow {
                     .spoken(t!("settings-mute-new-mail"), ""),
             ),
         ];
-        first.push(row(
-            t,
-            &setting!(
-                Accounts,
-                "inbox-categories",
-                "settings-inbox-categories",
-                "settings-inbox-categories-detail",
-                keywords = [
-                    "categories",
-                    "people",
-                    "notifications",
-                    "newsletters",
-                    "important"
-                ],
-                target_id = edit_account_target,
-                available = has_account
-            )
-            .label(),
-            &t!("settings-inbox-categories-detail"),
-            self.categories_choice(t, &account, cx),
-        ));
+        if !account.tuta {
+            first.push(row(
+                t,
+                &setting!(
+                    Accounts,
+                    "inbox-categories",
+                    "settings-inbox-categories",
+                    "settings-inbox-categories-detail",
+                    keywords = [
+                        "categories",
+                        "people",
+                        "notifications",
+                        "newsletters",
+                        "important"
+                    ],
+                    target_id = categories_account_target,
+                    available = has_categories_account
+                )
+                .label(),
+                &t!("settings-inbox-categories-detail"),
+                self.categories_choice(t, &account, cx),
+            ));
+        }
         let style = self.owner.read(cx).settings.categories(&account);
         if style != CategoryStyle::Off && account.kind() == AccountKind::Gmail {
             let detail = t!("settings-gmail-sorting-detail");
@@ -7298,8 +7330,8 @@ impl SettingsWindow {
                     "important-only",
                     "settings-important-only",
                     keywords = ["notifications", "important"],
-                    target_id = edit_account_target,
-                    available = has_account
+                    target_id = categories_account_target,
+                    available = has_categories_account
                 )
                 .label(),
                 &detail,
@@ -7355,9 +7387,11 @@ impl SettingsWindow {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         use nimbra_core::mail::Role;
-        use nimbra_core::settings::Mailboxes;
-        // Gmail, signed in with Google or over IMAP: a folder is a label, so only Archive.
-        let gmail = is_gmail(account);
+        let roles = mailbox_roles(account);
+        if roles.is_empty() {
+            return None;
+        }
+        let gmail = roles == [Role::Archive];
         let n = self.owner.read(cx);
         let client = n.client_for(Some(&account.id));
         let doing = client
@@ -7413,11 +7447,6 @@ impl SettingsWindow {
             .map(|(_, folder)| folder.id.clone())
             .collect();
         let labels = n.labels_of(&account.id).to_vec();
-        let roles: &[Role] = if gmail {
-            &[Role::Archive]
-        } else {
-            &Mailboxes::ROLES
-        };
         let rows = roles
             .iter()
             .map(|&role| {
@@ -7429,8 +7458,8 @@ impl SettingsWindow {
                         "mailbox-archive",
                         "settings-mailbox-archive",
                         keywords = ["mailbox", "folder", "label"],
-                        target_id = edit_account_target,
-                        available = has_account
+                        target_id = mailbox_account_target,
+                        available = |n| mailbox_account_index(n).is_some()
                     ),
                     Role::Trash => setting!(
                         Accounts,
@@ -7566,8 +7595,8 @@ impl SettingsWindow {
                 keywords = [
                     "folders", "archive", "trash", "spam", "junk", "sent", "drafts"
                 ],
-                target_id = edit_account_target,
-                available = has_account
+                target_id = mailbox_account_target,
+                available = |n| mailbox_account_index(n).is_some()
             )
             .label()
         };
@@ -9318,8 +9347,8 @@ impl SettingsWindow {
                     .border_color(t.border)
                     .cursor_pointer()
                     .hover({
-                        let rose = t.rose;
-                        move |s| s.bg(rose.opacity(0.1)).border_color(rose.opacity(0.35))
+                        let red = t.red;
+                        move |s| s.bg(red.opacity(0.1)).border_color(red.opacity(0.35))
                     })
                     .press_soft()
                     .labelled_tip(
@@ -9334,7 +9363,7 @@ impl SettingsWindow {
                         .label(),
                         "",
                     )
-                    .child(icon("trash", 15., t.rose))
+                    .child(icon("trash", 15., t.red))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.confirm_delete = Some(delete.clone());
                         this.dialog_return = Some(this.stops.handle("sig-delete", cx));
@@ -12720,6 +12749,9 @@ enum Provider {
 
 /// The account's provider, and the words for its tooltip.
 fn provider_of(account: &crate::settings::AccountRef) -> (Provider, String) {
+    if account.tuta {
+        return (Provider::Other, "Tuta".into());
+    }
     if let Some(server) = &account.jmap {
         return (Provider::Other, jmap_provider(server).into());
     }
@@ -13400,6 +13432,7 @@ mod provider_tests {
             oauth: oauth.map(str::to_string),
             aliases: Vec::new(),
             jmap: None,
+            tuta: false,
             own: Default::default(),
         }
     }
@@ -13446,6 +13479,30 @@ mod provider_tests {
         assert_eq!(
             provider_of(&jmap("https://example.com/.well-known/jmap")),
             (Provider::Other, "JMAP".to_string())
+        );
+        // Nor has a Tuta account.
+        let tuta = crate::settings::AccountRef {
+            tuta: true,
+            ..account(None, None)
+        };
+        assert_eq!(provider_of(&tuta), (Provider::Other, "Tuta".to_string()));
+    }
+
+    #[test]
+    fn mailbox_choices_follow_the_provider() {
+        let tuta = crate::settings::AccountRef {
+            tuta: true,
+            ..account(None, None)
+        };
+        assert!(mailbox_roles(&tuta).is_empty());
+        let mut imap = account(None, None);
+        imap.servers = Some(crate::servers::gmail(&imap.email));
+        for gmail in [account(None, None), imap] {
+            assert_eq!(mailbox_roles(&gmail), &[mail::Role::Archive]);
+        }
+        assert_eq!(
+            mailbox_roles(&jmap("https://example.com/jmap")),
+            &crate::settings::Mailboxes::ROLES
         );
     }
 

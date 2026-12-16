@@ -58,6 +58,8 @@ pub struct Theme {
     pub rose: Hsla,
     /// Rose as words (what went wrong): at `TEXT_CONTRAST` where `rose` is not.
     pub error: Hsla,
+    /// What deletes (`icon_colors`): the palette's rose, or red where that is a pink.
+    pub red: Hsla,
     pub amber: Hsla,
     pub mint: Hsla,
     pub sky: Hsla,
@@ -947,6 +949,11 @@ impl Theme {
             dark,
             NON_TEXT_CONTRAST,
         );
+        let red = if colors == Colors::Nimbra {
+            c(palette(Colors::Mono, dark).accents[1], 1.)
+        } else {
+            rose
+        };
         let tints = if colors == Colors::Mono {
             [text2; 5]
         } else {
@@ -979,6 +986,7 @@ impl Theme {
             ),
             rose,
             error: c(p.error, 1.),
+            red,
             amber,
             mint,
             sky,
@@ -1104,6 +1112,7 @@ impl Theme {
             focus: highlight,
             control_edge: text,
             rose: text,
+            red: text,
             error: text,
             amber: text,
             mint: text,
@@ -1546,7 +1555,7 @@ mod tests {
                 for (action, fill) in [
                     ("Done", t.mint),
                     ("Snooze", t.amber),
-                    ("Trash", t.rose),
+                    ("Trash", t.red),
                     ("Read", t.sky),
                     ("violet", t.violet),
                 ] {

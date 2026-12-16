@@ -65,7 +65,7 @@ fn reply_saved(fake: &Fake, nimbra: &Entity<Nimbra>, cx: &mut gpui::VisualTestCo
 fn close_and_keep(nimbra: &Entity<Nimbra>, cx: &mut gpui::VisualTestContext) {
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
-    if nimbra.read_with(cx, |n, _| n.compose_ask) {
+    if nimbra.read_with(cx, |n, _| n.compose_ask.is_some()) {
         cx.simulate_keystrokes("enter");
         cx.run_until_parked();
     }

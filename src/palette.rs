@@ -774,6 +774,11 @@ impl Nimbra {
             .collect();
         let highlights = split_path(row.path, lit, t.text3);
         let label = StyledText::new(row.label.clone()).with_highlights(highlights);
+        // A command's trash deletes; a place's only names it.
+        let (rest, bright) = match row.run {
+            PaletteRun::Command(_) => icon_colors(t, row.icon),
+            _ => (t.text2, t.text),
+        };
         // For a screen reader: its name (the group it starts and its hint said
         // after), where it is, its key, and whether it is lit: said as focused while
         // the field beside the rows has the keyboard (a combobox).
@@ -815,7 +820,7 @@ impl Nimbra {
                 this.palette_sel = i;
                 this.run_palette(cx)
             }))
-            .child(icon(row.icon, 16., if active { t.text } else { t.text2 }))
+            .child(icon(row.icon, 16., if active { bright } else { rest }))
             .child(
                 div()
                     .flex_none()

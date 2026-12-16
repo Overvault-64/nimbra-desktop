@@ -1968,7 +1968,7 @@ mod window_tests {
                 .update(cx, |input, cx| input.set("Offer".into(), usize::MAX, cx));
         });
         let at = chrono::Utc::now().timestamp_millis() + 3_600_000;
-        nimbra.update(cx, |nimbra, cx| nimbra.schedule_send(at, cx));
+        nimbra.update(cx, |nimbra, cx| nimbra.schedule_send(at, false, cx));
         // The list is written on a thread of its own: it takes the time it takes.
         let mut waiting: Vec<String> = Vec::new();
         for _ in 0..1_000 {

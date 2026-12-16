@@ -275,7 +275,7 @@ impl Nimbra {
     pub(super) fn sign_in_from_notice(&mut self, account: String, cx: &mut Context<Self>) {
         let own_form = matches!(
             self.kind_of(&account),
-            Some(AccountKind::Imap | AccountKind::Jmap)
+            Some(AccountKind::Imap | AccountKind::Jmap | AccountKind::Tuta)
         ) && !self.is_microsoft(&account);
         if !own_form {
             self.sign_in_again(account, cx);

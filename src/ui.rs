@@ -704,6 +704,15 @@ pub fn attachment_pill(t: &Theme, what: Attached) -> Div {
         )
 }
 
+/// A button's icon colours, at rest and under the pointer: trash is red in both.
+pub fn icon_colors(t: &Theme, name: &str) -> (Hsla, Hsla) {
+    if name == "trash" {
+        (t.red, t.red)
+    } else {
+        (t.text2, t.text)
+    }
+}
+
 /// A square icon button. On hover the background lights up and the icon brightens; give it
 /// an id and `.press(t)` for the pressed state, and a name for screen readers (its glyph
 /// has none): `.id("archive").a11y_button(label)`, or with its tooltip
@@ -715,26 +724,27 @@ pub fn icon_button(t: &Theme, name: &str) -> Div {
 /// `icon_button` with its glyph moved by `dx`, `dy` points in the box, for a glyph whose
 /// weight is off its middle (the send plane's tip pulls it up and right).
 pub fn icon_button_nudged(t: &Theme, name: &str, dx: f32, dy: f32) -> Div {
+    let (rest, bright) = icon_colors(t, name);
     icon_button_of(
         t,
-        icon(name, 16., t.text2).relative().left(dp(dx)).top(dp(dy)),
+        icon(name, 16., rest).relative().left(dp(dx)).top(dp(dy)),
+        bright,
     )
 }
 
 /// `icon_button` with its glyph turning (`spinning`): while what it started is under way.
 pub fn icon_button_spinning(t: &Theme, name: &str) -> Div {
+    let (rest, bright) = icon_colors(t, name);
     icon_button_of(
         t,
-        spinning(
-            icon(name, 16., t.text2),
-            std::time::Duration::from_millis(900),
-        ),
+        spinning(icon(name, 16., rest), std::time::Duration::from_millis(900)),
+        bright,
     )
 }
 
-/// The button around `glyph`, which brightens with the button's hover.
-fn icon_button_of(t: &Theme, glyph: Svg) -> Div {
-    let (hover, bright) = (t.hover, t.text);
+/// The button around `glyph`, which turns `bright` with the button's hover.
+fn icon_button_of(t: &Theme, glyph: Svg, bright: Hsla) -> Div {
+    let hover = t.hover;
     div()
         .group("icon-button")
         .flex()

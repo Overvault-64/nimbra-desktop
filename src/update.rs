@@ -93,9 +93,11 @@ fn translated() -> bool {
 /// Where each version's release notes are: a page of its own, named by the version.
 const RELEASE_NOTES: &str = "https://nimbra.me/release-notes/";
 
-/// The page of `version`'s release notes on the website (its number, without a "v").
+/// The page of `version`'s release notes on the website (its number, without a "v" or the
+/// suffix of a fork's build, which has no page of its own).
 pub fn release_notes(version: &str) -> String {
-    format!("{RELEASE_NOTES}{}", version.trim_start_matches('v'))
+    let number = version.trim_start_matches('v').split('+').next();
+    format!("{RELEASE_NOTES}{}", number.unwrap_or_default())
 }
 
 /// Whether `current` runs for the first time after an update from `last_run`, the version
@@ -875,6 +877,10 @@ mod tests {
         );
         assert_eq!(
             release_notes("v0.1.3"),
+            "https://nimbra.me/release-notes/0.1.3"
+        );
+        assert_eq!(
+            release_notes("0.1.3+tuta.1"),
             "https://nimbra.me/release-notes/0.1.3"
         );
     }

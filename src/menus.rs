@@ -3075,7 +3075,7 @@ impl Nimbra {
                     .position(|a| *a == MessageAction::ToggleLight)
                     .map(|row| (row, self.light_shown.contains(&self.message_key_at(index))));
                 menu.into_iter()
-                    .map(|(_, icon, label)| (icon, label, t.text2))
+                    .map(|(_, icon, label)| (icon, label, icon_colors(&t, icon).0))
                     .collect()
             }
             Menu::Row(index) => {
@@ -3180,7 +3180,7 @@ impl Nimbra {
                             ),
                             _ => action.label(),
                         };
-                        (name, label, t.text2)
+                        (name, label, icon_colors(&t, name).0)
                     })
                     .collect();
                 arrows = (0..actions.len())

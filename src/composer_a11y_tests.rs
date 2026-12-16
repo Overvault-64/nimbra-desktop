@@ -1,7 +1,7 @@
 //! The composer as a screen reader finds it: a dialog named by its subject, its fields
 //! named, the recipients as items with a button to take each off, and its buttons.
 
-use super::{Field, Suggest};
+use super::{ComposeAsk, Field, Suggest};
 use crate::app::a11y_tests::{A11yTree, launched_accessible, press, redraw};
 use crate::app::app_tests::write_new;
 
@@ -149,7 +149,7 @@ fn the_formatting_toolbar_names_its_buttons_and_says_which_are_on() {
     // goes back to plain lines as it is drawn, unless the editor is covered: "Save this
     // draft?" over it keeps it formatted, its toolbar drawn with bold on at the cursor.
     nimbra.update(cx, |n, _| {
-        n.compose_ask = true;
+        n.compose_ask = Some(ComposeAsk::Save);
         if let Some(composer) = &mut n.compose {
             composer.rich = true;
             composer.format[0] = true;

@@ -1,7 +1,7 @@
 //! Accounts: signing in and out, connecting each one to its mail (Gmail with Google's
-//! sign-in, IMAP and SMTP with a password or Microsoft's sign-in, or JMAP with an API
-//! token: the keychain, its store, its connection), switching between them, and their
-//! profile photos.
+//! sign-in, IMAP and SMTP with a password or Microsoft's sign-in, JMAP with an API token,
+//! or Tuta with its session: the keychain, its store, its connection), switching between
+//! them, and their profile photos.
 
 use super::*;
 use crate::imap_mail::Credential;
@@ -105,8 +105,8 @@ struct EveryList {
 
 impl Nimbra {
     /// Opens Google's consent page in the browser and waits for it in the background. For
-    /// an account with its own servers, asks for its password again instead, and for a
-    /// JMAP account its API token.
+    /// an account with its own servers or a Tuta one, asks for its password again instead,
+    /// and for a JMAP account its API token.
     pub(super) fn sign_in(&mut self, cx: &mut Context<Self>) {
         if self.is_microsoft(&self.account_id) {
             self.sign_in_to_microsoft_again(false, cx);
@@ -114,7 +114,7 @@ impl Nimbra {
         }
         if matches!(
             self.kind_of(&self.account_id),
-            Some(AccountKind::Imap | AccountKind::Jmap)
+            Some(AccountKind::Imap | AccountKind::Jmap | AccountKind::Tuta)
         ) {
             let account = self.account_id.clone();
             self.open_account_sheet(Some(account), cx);
@@ -308,8 +308,9 @@ impl Nimbra {
 
     /// The account keeps mail in folders (IMAP, Microsoft): a message is in one, so it is
     /// a folder the app names, not a label. Gmail's labels and JMAP's mailboxes can be
-    /// several on a message, Gmail's over IMAP too (an app password, `gmail_imap`): there
-    /// the engine puts them on a message where it is.
+    /// several on a message, so can Tuta's labels beside its one folder, and Gmail's over
+    /// IMAP too (an app password, `gmail_imap`): there the engine puts them on a message
+    /// where it is.
     pub(super) fn has_folders(&self, id: &str) -> bool {
         self.over_imap(id) && !self.gmail_imap(id)
     }
@@ -323,8 +324,8 @@ impl Nimbra {
         )
     }
 
-    /// The account is listed and is not Gmail's API (IMAP, Microsoft or JMAP): it connects
-    /// with what the keychain holds for it, without Google's sign-in.
+    /// The account is listed and is not Gmail's API (IMAP, Microsoft, JMAP or Tuta): it
+    /// connects with what the keychain holds for it, without Google's sign-in.
     pub(super) fn not_gmail(&self, id: &str) -> bool {
         self.kind_of(id)
             .is_some_and(|kind| kind != AccountKind::Gmail)
@@ -1360,6 +1361,7 @@ impl Nimbra {
                     oauth: None,
                     aliases: Vec::new(),
                     jmap: None,
+                    tuta: false,
                     own: Default::default(),
                 });
                 self.settings
@@ -1611,12 +1613,12 @@ impl Nimbra {
 
     /// Settings › Accounts › an account › Sign in again: Google's or Microsoft's sign-in
     /// (in the browser, from the main window, which comes forward, with that account shown);
-    /// for an account with its own servers or a JMAP one, the form for its servers and
-    /// password or its token, here in Settings.
+    /// for an account with its own servers, a JMAP or a Tuta one, the form for its servers
+    /// and password or its token, here in Settings.
     pub(super) fn sign_in_again(&mut self, account: String, cx: &mut Context<Self>) {
         if matches!(
             self.kind_of(&account),
-            Some(AccountKind::Imap | AccountKind::Jmap)
+            Some(AccountKind::Imap | AccountKind::Jmap | AccountKind::Tuta)
         ) && !self.is_microsoft(&account)
         {
             self.open_token_form_in_settings(account, cx);
@@ -2329,9 +2331,7 @@ impl Nimbra {
         });
     }
 
-    /// Signs out: ends a Google sign-in at Google, forgets the sign-in (Google's, the password,
-    /// or Microsoft's) and removes the mail kept on this Mac and its key. Settings (signature,
-    /// theme) stay.
+    /// Signs out through `accounts::sign_out`. Settings such as signatures and theme stay.
     pub(super) fn sign_out(&mut self, cx: &mut Context<Self>) {
         let account = self.account_id.clone();
         // Signing out deletes what is kept of it: a message on its way finishes first.
@@ -2736,11 +2736,17 @@ fn after_keychain<T>(read: &anyhow::Result<Option<T>>, sign_in: bool) -> Keychai
     }
 }
 
+/// Whether an account of this kind lists its labels, counts and feed point in a request or
+/// two, so they come with a mailbox's first page (JMAP, Tuta).
+pub(super) fn lists_at_once(kind: Option<AccountKind>) -> bool {
+    matches!(kind, Some(AccountKind::Jmap | AccountKind::Tuta))
+}
+
 /// The connection to an account that is not Gmail's, from what the keychain holds for it:
-/// its password or Microsoft sign-in (`microsoft` for a Microsoft account), or its API
-/// token, told whether its Split Inbox is on (`split`). `None` when it holds nothing (yet,
-/// or any more). Nothing is asked of the server. Blocking: macOS may ask about the keychain
-/// first.
+/// its password or Microsoft sign-in (`microsoft` for a Microsoft account), its API token,
+/// or its Tuta session, told whether its Split Inbox is on (`split`). `None` when it holds
+/// nothing (yet, or any more). Nothing is asked of the server. Blocking: macOS may ask about
+/// the keychain first.
 #[cfg(not(test))]
 pub(super) fn stored_connection(
     account: &AccountRef,
@@ -2751,6 +2757,8 @@ pub(super) fn stored_connection(
         AccountKind::Jmap => {
             nimbra_core::accounts::jmap_connection(account, crate::jmap::stored_token(&account.id)?)
         }
+        AccountKind::Tuta => crate::tuta::stored_session(&account.id)?
+            .and_then(|_| nimbra_core::accounts::tuta_connection(account)),
         _ => nimbra_core::accounts::imap_connection(
             account,
             stored_credential(&account.id, microsoft)?,

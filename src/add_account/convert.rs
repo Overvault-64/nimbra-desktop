@@ -587,7 +587,7 @@ impl Nimbra {
                 };
                 this.detach_account(&old, cx);
                 this.start_first_sync(&id, cx);
-                this.jmap_account_kept(id, email, server, token, cx);
+                this.secret_account_kept(id, email, OneSecret::Jmap(server, token), cx);
                 // The switch is in force: the IMAP account's sign-in and mail go, whatever
                 // it held, as removing an account does. The record goes last, so a quit
                 // meanwhile finishes this at the next launch.
@@ -681,6 +681,7 @@ mod tests {
             name: "Ana".into(),
             nickname: "Work".into(),
             color: Some("#6655ff".into()),
+            tuta: false,
             own: Default::default(),
             servers: Some(Servers {
                 username: "ana".into(),

@@ -126,7 +126,7 @@ mod x11;
 use nimbra_core::{
     blocking, contacts, discover, gmail, imap_mail, jmap, leaving, mail, mailto, microsoft,
     openpgp, outbox, rich, scheduled, sending, servers, settings, signature, smime, smtp, store,
-    tls,
+    tls, tuta,
 };
 
 use std::borrow::Cow;

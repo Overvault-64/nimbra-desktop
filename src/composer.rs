@@ -225,6 +225,8 @@ pub(super) struct Composer {
     /// position and size at that moment.
     pub(super) grab: Option<(Grab, Xy, Xy, Xy)>,
     pub(super) sending: bool,
+    /// Send was asked for, and waits for who gets it as ordinary mail (`ordinary.rs`).
+    pub(super) checking: bool,
     pub(super) error: Option<SharedString>,
     /// OpenPGP: the recipients `error` says have no key to encrypt to, and how far finding
     /// theirs went (`openpgp_keys`'s Find key).
@@ -433,6 +435,16 @@ pub(super) struct Suggest {
     pub(super) field: Field,
     pub(super) people: Vec<mail::Person>,
     pub(super) selected: usize,
+}
+
+/// A question asked over the composer, which waits beneath it.
+#[derive(Clone)]
+pub(super) enum ComposeAsk {
+    /// "Save this draft?", as it closes.
+    Save,
+    /// "Send as ordinary mail?", before a Tuta account's message to people outside Tuta
+    /// goes: now, or at the Send later time `at`.
+    Ordinary { ordinary: Ordinary, at: Option<i64> },
 }
 
 /// Something to do once a composer's draft is saved.
@@ -1323,9 +1335,8 @@ impl Nimbra {
         cx: &mut Context<Self>,
     ) {
         self.menu = None;
-        // Not under a sheet or dialog (⌘N, the Dock): it would open beneath it. Nor while
-        // "Save this draft?" waits for an answer.
-        if self.palette || self.modal_open() || self.compose_ask {
+        // A new composer would open beneath a sheet or replace a pending confirmation.
+        if self.palette || self.modal_open() || self.compose_ask.is_some() {
             return;
         }
         if self.awaits_text(kind, source.as_ref(), None, cx) {
@@ -1465,6 +1476,7 @@ impl Nimbra {
             saved_as: SavedAs::default(),
             saved: false,
             sending: false,
+            checking: false,
             error: None,
             missing_keys: WantedKeys::default(),
             discarded_in: None,
@@ -1577,10 +1589,10 @@ impl Nimbra {
         }
     }
 
-    /// Something is drawn over the composer's editor: "Save this draft?", or a sheet or
-    /// dialog over the main window while the composer is in it (`modal_open`).
+    /// Something is drawn over the composer's editor: its own question, or a sheet or dialog
+    /// over the main window while the composer is in it (`modal_open`).
     pub(super) fn editor_covered(&self) -> bool {
-        self.compose_ask || (self.compose_host.is_none() && self.modal_open())
+        self.compose_ask.is_some() || (self.compose_host.is_none() && self.modal_open())
     }
 
     /// Creates, fills, shows or hides the message editor to match the composer.
@@ -1941,7 +1953,7 @@ impl Nimbra {
             EditorEvent::Ai => self.ai_menu_from_editor(cx),
             // The message's own scroll is the page's: nothing around it scrolls.
             EditorEvent::Overscroll(_) => {}
-            EditorEvent::Send => self.send_mail(cx),
+            EditorEvent::Send => self.send_mail(false, cx),
             EditorEvent::Attach => self.pick_files(cx),
             EditorEvent::Discard => self.discard_compose(cx),
             // The menu opens in the window, which this event does not come with.
@@ -2292,7 +2304,7 @@ impl Nimbra {
             holder
                 // Its own keys, and none of the answers' (`shortcuts::ANSWERING`).
                 .key_context("Composer ComposeCard")
-                .on_action(cx.listener(|this, _: &SendMail, _, cx| this.send_mail(cx)))
+                .on_action(cx.listener(|this, _: &SendMail, _, cx| this.send_mail(false, cx)))
                 .on_action(cx.listener(|this, _: &SaveDraft, _, cx| this.save_draft(cx)))
                 .on_action(cx.listener(|this, _: &AttachFiles, _, cx| this.pick_files(cx)))
                 // The Discard button's key (`keyboard_menus`).
@@ -2356,7 +2368,7 @@ impl Nimbra {
         if self.compose.is_some() {
             return;
         }
-        self.compose_ask = false;
+        self.compose_ask = None;
         if let Some(editor) = &self.editor {
             editor.set_visible(false);
             editor.blur();
@@ -4191,7 +4203,7 @@ impl Nimbra {
         let Some(composer) = &self.compose else {
             return;
         };
-        if self.compose_ask {
+        if self.compose_ask.is_some() {
             // Hiding the editor (a native view with the keyboard) for the question makes
             // macOS send a cancel (Esc) straight after the click that asked: not an answer.
             if self
@@ -4200,35 +4212,43 @@ impl Nimbra {
             {
                 return;
             }
-            self.compose_ask = false;
-            // Back to writing where you were: the field that had the keyboard (the
-            // message's text when it was the editor, or nothing else was).
-            let back = self
-                .ask_return
-                .take()
-                .unwrap_or_else(|| self.editor_focus.clone());
-            if back == self.editor_focus
-                && let Some(composer) = &mut self.compose
-            {
-                composer.focus_body = composer.rich;
-            }
-            self.pending_focus = Some(back);
+            self.back_to_writing(cx);
         } else if composer.keep_draft {
             // A draft the user already chose to keep: closing saves it, no question.
             self.close_compose(cx);
-            return;
         } else if composer.has_content(cx) {
-            self.compose_ask = true;
-            if let Some(composer) = &mut self.compose {
-                composer.suggest = None;
-            }
-            self.sync_suggestions(cx);
-            self.compose_ask_at = Some(std::time::Instant::now());
-            self.pending_focus = Some(self.ask_focus.clone());
+            self.ask_in_composer(ComposeAsk::Save, cx);
         } else {
             self.close_compose(cx);
-            return;
         }
+    }
+
+    /// Puts `ask` over the composer, with the keyboard.
+    pub(super) fn ask_in_composer(&mut self, ask: ComposeAsk, cx: &mut Context<Self>) {
+        self.compose_ask = Some(ask);
+        if let Some(composer) = &mut self.compose {
+            composer.suggest = None;
+        }
+        self.sync_suggestions(cx);
+        self.compose_ask_at = Some(std::time::Instant::now());
+        self.pending_focus = Some(self.ask_focus.clone());
+        cx.notify();
+    }
+
+    /// Takes the question away, back to writing where you were: the field that had the
+    /// keyboard (the message's text when it was the editor, or nothing else was).
+    fn back_to_writing(&mut self, cx: &mut Context<Self>) {
+        self.compose_ask = None;
+        let back = self
+            .ask_return
+            .take()
+            .unwrap_or_else(|| self.editor_focus.clone());
+        if back == self.editor_focus
+            && let Some(composer) = &mut self.compose
+        {
+            composer.focus_body = composer.rich;
+        }
+        self.pending_focus = Some(back);
         cx.notify();
     }
 
@@ -4250,15 +4270,8 @@ impl Nimbra {
             return true;
         }
         if here && self.compose.as_ref().is_some_and(|c| c.has_content(cx)) {
-            if !self.compose_ask {
-                self.compose_ask = true;
-                if let Some(composer) = &mut self.compose {
-                    composer.suggest = None;
-                }
-                self.sync_suggestions(cx);
-                self.compose_ask_at = Some(std::time::Instant::now());
-                self.pending_focus = Some(self.ask_focus.clone());
-                cx.notify();
+            if self.compose_ask.is_none() {
+                self.ask_in_composer(ComposeAsk::Save, cx);
             }
             return false;
         }
@@ -4271,9 +4284,22 @@ impl Nimbra {
         true
     }
 
+    /// Yes to the question over the composer.
+    fn accept_compose_ask(&mut self, cx: &mut Context<Self>) {
+        match self.compose_ask.clone() {
+            Some(ComposeAsk::Save) => self.answer_close_compose(true, cx),
+            Some(ComposeAsk::Ordinary { at, .. }) => {
+                // First, so that a message that cannot go is there to be put right.
+                self.back_to_writing(cx);
+                self.send_at(at, true, cx);
+            }
+            None => {}
+        }
+    }
+
     /// The answer to "Save this draft?".
     fn answer_close_compose(&mut self, save: bool, cx: &mut Context<Self>) {
-        self.compose_ask = false;
+        self.compose_ask = None;
         self.ask_return = None;
         if save {
             if let Some(composer) = &mut self.compose {
@@ -4287,7 +4313,7 @@ impl Nimbra {
 
     /// Closes the composer. Its last edits are still saved to Drafts.
     pub(super) fn close_compose(&mut self, cx: &mut Context<Self>) {
-        self.compose_ask = false;
+        self.compose_ask = None;
         self.pending_focus = Some(self.focus.clone());
         if self
             .compose
@@ -4302,6 +4328,7 @@ impl Nimbra {
         };
         self.composer_gone(cx);
         composer.suggest = None;
+        composer.checking = false;
         let serial = composer.serial;
         match composer.on_close(cx) {
             OnClose::Save => {
@@ -4700,7 +4727,7 @@ impl Nimbra {
 
     /// The Discard button: closes the composer and deletes its draft, unless undone.
     pub(super) fn discard_compose(&mut self, cx: &mut Context<Self>) {
-        self.compose_ask = false;
+        self.compose_ask = None;
         self.pending_focus = Some(self.focus.clone());
         // A reply in a message window comes back there on Undo (not one in a window of its
         // own, which closes with it).
@@ -4711,6 +4738,7 @@ impl Nimbra {
         composer.discarded_in = host;
         self.composer_gone(cx);
         composer.suggest = None;
+        composer.checking = false;
         if !composer.has_content(cx) && composer.draft_id.is_none() && !composer.saving {
             cx.notify();
             return;
@@ -6552,7 +6580,7 @@ impl Nimbra {
         };
         let kind = title.clone().unwrap_or_else(|| t!("compose-new-message"));
         // What is happening, in the footer. What went wrong is in the callout above it.
-        let status = if composer.sending {
+        let status = if composer.sending || composer.checking {
             t!("compose-status-sending")
         } else if composer.saving {
             t!("compose-status-saving")
@@ -7921,10 +7949,7 @@ impl Nimbra {
                                         composer.forgot = None;
                                         composer.attach_checked = true;
                                     }
-                                    match at {
-                                        Some(at) => this.schedule_send(at, cx),
-                                        None => this.send_mail(cx),
-                                    }
+                                    this.send_at(at, false, cx);
                                 })),
                         );
                     d.child(
@@ -8110,9 +8135,9 @@ impl Nimbra {
                                 .aria_keyshortcuts(crate::shortcuts::shown("⌘↵"))
                                 .press_soft()
                                 // Greyed while it is sending.
-                                .aria_disabled(composer.sending)
-                                .when(composer.sending, |d| d.opacity(0.5))
-                                .on_click(cx.listener(|this, _, _, cx| this.send_mail(cx))),
+                                .aria_disabled(composer.sending || composer.checking)
+                                .when(composer.sending || composer.checking, |d| d.opacity(0.5))
+                                .on_click(cx.listener(|this, _, _, cx| this.send_mail(false, cx))),
                                 "send",
                                 true,
                             )),
@@ -8193,19 +8218,32 @@ impl Nimbra {
                     )
                 }))
             })
-            // "Save this draft?" over the composer.
-            .when(self.compose_ask, |d| {
+            // Its question over the composer.
+            .when_some(self.compose_ask.clone(), |d, ask| {
+                let save = matches!(ask, ComposeAsk::Save);
+                let (title, detail, yes) = match &ask {
+                    ComposeAsk::Save => (
+                        t!("compose-save-title"),
+                        t!("compose-save-detail"),
+                        t!("compose-save-draft"),
+                    ),
+                    ComposeAsk::Ordinary { ordinary, .. } => (
+                        t!("compose-ordinary-title"),
+                        ordinary.detail(),
+                        t!("compose-send"),
+                    ),
+                };
                 d.child(
                     div()
                         .id("compose-ask")
                         .role(gpui::Role::AlertDialog)
-                        .aria_label(t!("compose-save-title"))
-                        .aria_description(t!("compose-save-detail"))
+                        .aria_label(title.clone())
+                        .aria_description(detail.clone())
                         // The keyboard is here while the question shows: Esc cancels (back
-                        // to writing), Return saves the draft and ⌘⌫ discards it, as the
-                        // buttons say.
+                        // to writing), Return says yes and ⌘⌫ discards the draft, as
+                        // the buttons say.
                         .track_focus(&self.ask_focus)
-                        .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
+                        .on_key_down(cx.listener(move |this, event: &gpui::KeyDownEvent, _, cx| {
                             let keys = &event.keystroke;
                             let m = keys.modifiers;
                             // ⌘⌫ on a Mac, Ctrl+Backspace elsewhere.
@@ -8214,7 +8252,8 @@ impl Nimbra {
                             } else {
                                 m.control && !m.platform
                             };
-                            if keys.key == "backspace"
+                            if save
+                                && keys.key == "backspace"
                                 && command
                                 && !(m.alt || m.shift || m.function)
                             {
@@ -8232,7 +8271,7 @@ impl Nimbra {
                                 }
                                 "enter" => {
                                     cx.stop_propagation();
-                                    this.answer_close_compose(true, cx);
+                                    this.accept_compose_ask(cx);
                                 }
                                 _ => {}
                             }
@@ -8261,17 +8300,18 @@ impl Nimbra {
                                 // Windows is longer than ⌘⌫), at most the composer's
                                 // width: narrower, they wrap (below).
                                 .max_w_full()
+                                .when(!save, |d| d.w(dp(440.)))
                                 .p(dp(22.))
                                 .rounded(dp(16.))
                                 .bg(t.raised)
                                 .border_1()
                                 .border_color(t.border)
                                 .shadow(vec![shadow(c(0x000000, 0.35), 18., 50., -8.)])
-                                .child(title_text(&t!("compose-save-title"), 18., t.text))
-                                .child(meta(t!("compose-save-detail"), t.text2))
+                                .child(title_text(&title, 18., t.text))
+                                .child(meta(detail, t.text2))
                                 .child(
                                     crate::ui::dialog_buttons(
-                                        Some(
+                                        save.then(|| {
                                             button(
                                                 t,
                                                 ButtonKind::Ghost,
@@ -8286,8 +8326,8 @@ impl Nimbra {
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.answer_close_compose(false, cx)
                                             }))
-                                            .into_any_element(),
-                                        ),
+                                            .into_any_element()
+                                        }),
                                         [
                                             button(
                                                 t,
@@ -8304,20 +8344,15 @@ impl Nimbra {
                                             }))
                                             .into_any_element(),
                                             crate::ui::glow(
-                                                button(
-                                                    t,
-                                                    ButtonKind::Primary,
-                                                    &t!("compose-save-draft"),
-                                                    Some("↵"),
-                                                )
-                                                .id("ask-save")
-                                                .a11y_button(t!("compose-save-draft"))
-                                                .aria_keyshortcuts(crate::shortcuts::shown("↵"))
-                                                .press_soft()
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.answer_close_compose(true, cx)
-                                                })),
-                                                "ask-save",
+                                                button(t, ButtonKind::Primary, &yes, Some("↵"))
+                                                    .id("ask-yes")
+                                                    .a11y_button(yes.clone())
+                                                    .aria_keyshortcuts(crate::shortcuts::shown("↵"))
+                                                    .press_soft()
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.accept_compose_ask(cx)
+                                                    })),
+                                                "ask-yes",
                                                 true,
                                             )
                                             .into_any_element(),
@@ -8893,6 +8928,7 @@ mod tests {
             oauth: None,
             aliases: Vec::new(),
             jmap: None,
+            tuta: false,
             own: Default::default(),
         };
         for (address, name) in aliases {
@@ -9291,7 +9327,7 @@ mod window_tests {
     };
 
     fn asking(nimbra: &Entity<Nimbra>, cx: &mut gpui::VisualTestContext) -> bool {
-        nimbra.read_with(cx, |n, _| n.compose_ask)
+        nimbra.read_with(cx, |n, _| n.compose_ask.is_some())
     }
 
     fn open(nimbra: &Entity<Nimbra>, cx: &mut gpui::VisualTestContext) -> bool {

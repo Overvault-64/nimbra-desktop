@@ -82,6 +82,8 @@ accounts-email = Email
 accounts-password = Password
 accounts-app-password = Password per le app
 accounts-api-token = Token API
+# The code of two-step sign-in.
+accounts-code = Codice
 accounts-user-name = Nome utente
 accounts-jmap-server = Server JMAP
 accounts-incoming = In entrata (IMAP)
@@ -121,6 +123,8 @@ accounts-kept-password = Salvata { $os ->
         [windows] in Gestione credenziali di Windows
        *[linux] nel portachiavi di accesso
     }. Con l’accesso in due passaggi serve una password per le app.
+accounts-kept-tuta = Viene salvato solo l’accesso, non la password.
+accounts-type-code = Scrivi il codice della tua app di autenticazione.
 
 ## What went wrong while adding an account.
 

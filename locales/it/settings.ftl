@@ -783,6 +783,7 @@ settings-account-token-detail = Accede con un token API di Fastmail. Creane uno 
 settings-account-password-detail = Accede con la sua password o una chiave API.
 settings-account-sign-in-microsoft = Accede con Microsoft, nel tuo browser.
 settings-account-sign-in-google = Accede con Google, nel tuo browser.
+settings-account-tuta-detail = Accede con la sua password di Tuta.
 # The group title above a Microsoft account's shared mailboxes: Microsoft 365 mailboxes
 # its user has Full Access to (such as support@), shown under Shared in the sidebar.
 settings-account-shared = Caselle condivise

@@ -482,7 +482,7 @@ impl Nimbra {
             "space-menu-delete",
             "trash",
             t!("spaces-menu-delete"),
-            t.rose,
+            t.red,
         )
         .when(keyed(MenuRow::Delete), |d| {
             d.bg(hover).aria_active_descendant()
