@@ -67,6 +67,7 @@ fn account(
         oauth: None,
         aliases: Vec::new(),
         jmap: None,
+        tuta: false,
         own: Default::default(),
     }
 }
@@ -875,7 +876,7 @@ fn a_message_sent_later_goes_at_the_first_check_once_it_is_due() {
     write_new(cx, "mira@example.com", "Lunch", "See you at noon");
     // Due as soon as it is in the list (the schedule is read on the system's clock).
     let now = chrono::Utc::now().timestamp_millis();
-    nimbra.update(cx, |nimbra, cx| nimbra.schedule_send(now, cx));
+    nimbra.update(cx, |nimbra, cx| nimbra.schedule_send(now, false, cx));
     cx.run_until_parked();
     assert!(nimbra.read_with(cx, |nimbra, _| nimbra.compose.is_none()));
     wait(cx, Duration::from_secs(20));

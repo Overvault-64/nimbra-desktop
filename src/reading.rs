@@ -6325,7 +6325,7 @@ pub(super) fn action_button(t: &Theme, name: &str, label: &str, worded: bool) ->
         .own_press()
         .text_color(t.text2)
         .hover(move |s| s.bg(hover))
-        .child(icon(name, 16., t.text2))
+        .child(icon(name, 16., icon_colors(t, name).0))
         .when(worded, |d| {
             d.child(
                 div()

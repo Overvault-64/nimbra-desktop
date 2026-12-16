@@ -627,6 +627,7 @@ settings-account-token-detail = Signs in with an API token from Fastmail. Make a
 settings-account-password-detail = Signs in with its password or an API key.
 settings-account-sign-in-microsoft = Signs in with Microsoft, in your browser.
 settings-account-sign-in-google = Signs in with Google, in your browser.
+settings-account-tuta-detail = Signs in with its Tuta password.
 # The group title above a Microsoft account's shared mailboxes: Microsoft 365 mailboxes
 # its user has Full Access to (such as support@), shown under Shared in the sidebar.
 settings-account-shared = Shared mailboxes

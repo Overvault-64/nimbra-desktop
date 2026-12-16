@@ -68,6 +68,13 @@ compose-discard = Elimina
 compose-cancel = Annulla
 compose-save-draft = Salva bozza
 
+# Asked before a Tuta account sends to people who do not use Tuta.
+compose-ordinary-title = Inviare come posta ordinaria?
+# { $who } is their addresses, separated by commas.
+compose-ordinary-detail = Non su Tuta: { $who }. Lì il messaggio arriva come posta ordinaria, cifrata solo durante il trasporto.
+# The same, when Tuta could not be asked who uses it.
+compose-ordinary-unsure = Tuta non ha risposto su { $who }. Chi non usa Tuta riceve il messaggio come posta ordinaria, cifrata solo durante il trasporto.
+
 # Notices and errors
 compose-draft-discarded = Bozza eliminata
 compose-desk-busy = Prima completa il messaggio in quella finestra, poi rimetti qui questo.

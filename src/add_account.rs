@@ -7,8 +7,9 @@
 //! no password typed. Fastmail, and any server with JMAP, signs in with an API token in
 //! the same form: once the address is typed (it leaves its field) and found to have JMAP,
 //! the password field takes a token instead, with "Use a password instead" to go on over
-//! IMAP. A new account starts at the cards (Google, Microsoft, another address); the
-//! forms are behind them.
+//! IMAP. A Tuta address signs in at Tuta with its password, then a code in a field of its
+//! own when Tuta asks for one. A new account starts at the cards (Google, Microsoft,
+//! another address); the forms are behind them.
 
 use super::*;
 use crate::discover::Found;
@@ -16,6 +17,7 @@ use crate::imap_mail::Credential;
 use crate::mail::AppPasswordProvider;
 use crate::servers::{Secret, Security, Server, Servers};
 use crate::settings::{AccountRef, Settings};
+use crate::tuta::SignIn;
 use crate::ui::{error_callout, primary_fill, warning_callout};
 use nimbra_core::accounts::Kind;
 
@@ -90,6 +92,13 @@ pub(super) struct AccountSheet {
     /// The JMAP form is Fastmail's: its title, the button to its page for a token, and a
     /// token, not a password. Kept after "Use a password instead", for the link back.
     fastmail: bool,
+    /// Signing in again to a Tuta account.
+    tuta: bool,
+    /// The sign-in Tuta took the password for and wants a code to finish, typed in `code`,
+    /// which shows meanwhile. It is for the address and password typed: a change to either
+    /// drops it.
+    pending: Option<crate::tuta::PendingSession>,
+    code: Entity<TextInput>,
     /// The address last asked about for JMAP (lowercased), so leaving the field again
     /// with the same one asks no more.
     looked_up: Option<String>,
@@ -268,17 +277,19 @@ impl Nimbra {
         let smtp_username = field(cx, "");
         let smtp_password = field(cx, &t!("accounts-password-hint"));
         smtp_password.update(cx, |input, _| input.set_secret(true));
+        let code = field(cx, "123456");
         let mut smtp_login = false;
         let mut manual = false;
         let mut security = (Security::Tls, Security::Tls);
         let mut certificates = (None, None);
-        let (mut jmap, mut fastmail) = (false, false);
+        let (mut jmap, mut fastmail, mut tuta) = (false, false, false);
         if let Some(account) = for_account
             .as_deref()
             .and_then(|id| self.settings.accounts.iter().find(|a| a.id == id))
         {
             let address = account.email.clone();
             email.update(cx, |input, cx| input.set(address, usize::MAX, cx));
+            tuta = account.tuta;
             if let Some(server) = &account.jmap {
                 (jmap, fastmail) = (true, server.is_fastmail());
                 let hint = if fastmail {
@@ -325,7 +336,7 @@ impl Nimbra {
                     let from = input.read(cx).focus_handle(cx);
                     this.account_sheet_tab(&from, true, cx)
                 }
-                InputEvent::Changed => this.account_sheet_edited(cx),
+                InputEvent::Changed => this.account_sheet_edited(&input, cx),
                 InputEvent::Blur => {
                     let email = this
                         .account_sheet
@@ -348,6 +359,7 @@ impl Nimbra {
             &smtp_port,
             &smtp_username,
             &smtp_password,
+            &code,
         ]
         .into_iter()
         .map(|input| cx.subscribe(input, enter))
@@ -378,6 +390,9 @@ impl Nimbra {
             jmap,
             conversion: None,
             fastmail,
+            tuta,
+            pending: None,
+            code,
             looked_up: None,
             chose_password: None,
             email,
@@ -476,11 +491,16 @@ impl Nimbra {
     }
 
     /// Typing while the form is checked: the answer would be for what was there before, so
-    /// it is dropped and the form can be sent again.
-    fn account_sheet_edited(&mut self, cx: &mut Context<Self>) {
+    /// it is dropped and the form can be sent again. So is a sign-in waiting for its code,
+    /// unless the code is what was typed (`input`).
+    fn account_sheet_edited(&mut self, input: &Entity<TextInput>, cx: &mut Context<Self>) {
         let Some(sheet) = &mut self.account_sheet else {
             return;
         };
+        if sheet.code != *input && sheet.pending.is_some() {
+            sheet.drop_code(cx);
+            cx.notify();
+        }
         if sheet.busy && !sheet.microsoft {
             sheet.busy = false;
             sheet.attempt = next_attempt();
@@ -557,12 +577,67 @@ impl Nimbra {
             cx.notify();
             return;
         }
-        let kind = if sheet.jmap { Kind::Jmap } else { Kind::Imap };
+        // An address of a Tuta account here is Tuta's: its mail goes there whatever it is.
+        let kind = if sheet.tuta
+            || self
+                .settings
+                .accounts
+                .iter()
+                .any(|a| a.tuta && a.email.eq_ignore_ascii_case(&email))
+        {
+            Kind::Tuta
+        } else if sheet.jmap {
+            Kind::Jmap
+        } else {
+            Kind::Imap
+        };
         if sheet.for_account.is_none()
             && let Some(why) = already_here(&self.settings, &email, kind)
         {
             sheet.error = Some(why.into());
             cx.notify();
+            return;
+        }
+        if sheet.tuta || sheet.pending.is_some() {
+            let pending = sheet.pending.clone();
+            let code = sheet.code.read(cx).text();
+            let missing = match &pending {
+                Some(_) if code.trim().is_empty() => Some((t!("accounts-type-code"), &sheet.code)),
+                None if password.is_empty() => {
+                    Some((t!("accounts-type-password"), &sheet.password))
+                }
+                _ => None,
+            };
+            if let Some((why, input)) = missing {
+                let input = input.clone();
+                sheet.error = Some(why.into());
+                sheet.retype(&input, &mut self.pending_focus, cx);
+                cx.notify();
+                return;
+            }
+            sheet.busy = true;
+            sheet.microsoft = false;
+            sheet.error = None;
+            sheet.attempt = next_attempt();
+            let attempt = sheet.attempt;
+            cx.notify();
+            cx.spawn(async move |this, cx| {
+                let address = email.clone();
+                let outcome = cx
+                    .background_executor()
+                    .spawn(async move {
+                        match pending {
+                            Some(pending) => crate::tuta::complete_sign_in(pending, &code),
+                            None => sign_in_to_tuta(&address, &password),
+                        }
+                    })
+                    .await;
+                this.update(cx, |this, cx| {
+                    this.account_checked(attempt, email, Checked::Tuta(outcome), cx)
+                })
+                .ok();
+            })
+            .detach();
             return;
         }
         if sheet.jmap {
@@ -654,6 +729,10 @@ impl Nimbra {
         cx: &mut Context<Self>,
     ) {
         let Some(sheet) = self.account_sheet.as_mut().filter(|s| s.attempt == attempt) else {
+            // Nothing is kept of it, so nor is its session at Tuta.
+            if let Checked::Tuta(Ok(SignIn::Done(session))) = outcome {
+                OneSecret::Tuta(session).abandon();
+            }
             return;
         };
         sheet.busy = false;
@@ -679,6 +758,35 @@ impl Nimbra {
                     return;
                 }
                 sheet.retype_password(&mut self.pending_focus, cx);
+                cx.notify();
+            }
+            Checked::Tuta(Ok(SignIn::Done(session))) => {
+                let for_account = sheet.for_account.clone();
+                let secret = OneSecret::Tuta(session);
+                if let Err(error) = self.keep_secret_account(for_account, email, secret, cx)
+                    && let Some(sheet) = &mut self.account_sheet
+                {
+                    sheet.error = Some(error.into());
+                }
+                cx.notify();
+            }
+            Checked::Tuta(Ok(SignIn::NeedsCode(pending))) => {
+                sheet.pending = Some(pending);
+                let code = sheet.code.clone();
+                sheet.retype(&code, &mut self.pending_focus, cx);
+                cx.notify();
+            }
+            // A code that was refused is typed again; any other failure starts over.
+            Checked::Tuta(Err((error, pending))) => {
+                sheet.error = Some(explain_sign_in(&error).into());
+                let input = if pending.is_some() {
+                    sheet.pending = pending;
+                    sheet.code.clone()
+                } else {
+                    sheet.drop_code(cx);
+                    sheet.password.clone()
+                };
+                sheet.retype(&input, &mut self.pending_focus, cx);
                 cx.notify();
             }
             Checked::NoPassword => {
@@ -973,6 +1081,7 @@ impl Nimbra {
                     oauth,
                     aliases: Vec::new(),
                     jmap: None,
+                    tuta: false,
                     own: Default::default(),
                 });
                 self.settings
@@ -1019,7 +1128,8 @@ impl Nimbra {
                     self.convert_imap(attempt, email, server, token, cx);
                     return;
                 }
-                if let Err(error) = self.keep_jmap_account(for_account, email, server, token, cx)
+                let secret = OneSecret::Jmap(server, token);
+                if let Err(error) = self.keep_secret_account(for_account, email, secret, cx)
                     && let Some(sheet) = &mut self.account_sheet
                 {
                     sheet.error = Some(error.into());
@@ -1036,22 +1146,26 @@ impl Nimbra {
         cx.notify();
     }
 
-    /// Keeps a JMAP account whose token was taken: the token in the keychain (off the main
-    /// thread, as macOS may ask about it; the sheet says it is busy meanwhile), the session
-    /// in the settings, and the account shown. Why not, if it is not.
-    fn keep_jmap_account(
+    /// Keeps a JMAP or Tuta account whose sign-in was taken: its secret in the keychain (off
+    /// the main thread, as macOS may ask about it; the sheet says it is busy meanwhile), what
+    /// it is in the settings, and the account shown. Why not, if it is not.
+    fn keep_secret_account(
         &mut self,
         for_account: Option<String>,
         email: String,
-        server: crate::jmap::Server,
-        token: String,
+        secret: OneSecret,
         cx: &mut Context<Self>,
     ) -> Result<(), SharedString> {
+        let kind = match secret {
+            OneSecret::Jmap(..) => Kind::Jmap,
+            OneSecret::Tuta(_) => Kind::Tuta,
+        };
         // Added again while it is off: a new sign-in to that one, which turns it on.
-        let for_account = for_account.or_else(|| back_on(&self.settings, &email, Kind::Jmap));
+        let for_account = for_account.or_else(|| back_on(&self.settings, &email, kind));
         if for_account.is_none()
-            && let Some(why) = already_here(&self.settings, &email, Kind::Jmap)
+            && let Some(why) = already_here(&self.settings, &email, kind)
         {
+            secret.abandon();
             return Err(why);
         }
         let new = for_account.is_none();
@@ -1069,12 +1183,13 @@ impl Nimbra {
         cx.notify();
         cx.spawn(async move |this, cx| {
             let key = id.clone();
-            let saved = cx
+            let (stored, secret) = cx
                 .background_executor()
                 .spawn(async move {
-                    crate::jmap::store_token(&key, &token)
-                        .map(|()| token)
-                        .map_err(|error| SharedString::from(format!("{error:#}")))
+                    let stored = secret
+                        .store(&key)
+                        .map_err(|error| SharedString::from(format!("{error:#}")));
+                    (stored, secret)
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -1084,14 +1199,17 @@ impl Nimbra {
                     .as_ref()
                     .is_some_and(|sheet| sheet.attempt == attempt)
                 {
-                    if new && saved.is_ok() {
-                        std::thread::spawn(move || crate::jmap::forget_token(&id));
+                    if stored.is_err() {
+                        secret.abandon();
+                    } else if new {
+                        std::thread::spawn(move || secret.forget(&id));
                     }
                     return;
                 }
-                match saved {
-                    Ok(token) => this.jmap_account_kept(id, email, server, token, cx),
+                match stored {
+                    Ok(()) => this.secret_account_kept(id, email, secret, cx),
                     Err(error) => {
+                        secret.abandon();
                         if let Some(sheet) = &mut this.account_sheet {
                             sheet.busy = false;
                             sheet.error = Some(error.into());
@@ -1106,18 +1224,23 @@ impl Nimbra {
         Ok(())
     }
 
-    fn jmap_account_kept(
+    fn secret_account_kept(
         &mut self,
         id: String,
         email: String,
-        server: crate::jmap::Server,
-        token: String,
+        secret: OneSecret,
         cx: &mut Context<Self>,
     ) {
+        let (jmap, token) = match secret {
+            OneSecret::Jmap(server, token) => (Some(server), Some(token)),
+            OneSecret::Tuta(_) => (None, None),
+        };
+        let tuta = jmap.is_none();
         let account = match self.settings.accounts.iter_mut().find(|a| a.id == id) {
             Some(entry) => {
                 entry.email = email;
-                entry.jmap = Some(server);
+                entry.jmap = jmap;
+                entry.tuta = tuta;
                 entry.clone()
             }
             None => {
@@ -1131,7 +1254,8 @@ impl Nimbra {
                     servers: None,
                     oauth: None,
                     aliases: Vec::new(),
-                    jmap: Some(server),
+                    jmap,
+                    tuta,
                     own: Default::default(),
                 };
                 self.settings.accounts.push(account.clone());
@@ -1145,10 +1269,14 @@ impl Nimbra {
         self.settings.active = id.clone();
         self.save_settings(cx);
         self.close_account_sheet(cx);
-        // A connection with the old token (refused, or about to be) goes, shown or not.
+        // A connection with the old secret (refused, or about to be) goes, shown or not.
         self.others.remove(&id);
         self.reset_account(id, cx);
-        self.connection = nimbra_core::accounts::jmap_connection(&account, Some(token));
+        self.connection = if tuta {
+            nimbra_core::accounts::tuta_connection(&account)
+        } else {
+            nimbra_core::accounts::jmap_connection(&account, token)
+        };
         self.status = Status::Loading;
         self.open_store(cx);
         cx.notify();
@@ -1556,6 +1684,9 @@ impl Nimbra {
                 },
                 &sheet.password,
             ))
+            .when(sheet.pending.is_some(), |d| {
+                d.child(field(&t!("accounts-code"), &sheet.code))
+            })
             .when(sheet.manual, |d| {
                 d.child(field(&t!("accounts-user-name"), &sheet.username))
                     .child(server_row(
@@ -1622,7 +1753,10 @@ impl Nimbra {
                             t!("accounts-checking-token")
                         }
                         _ if sheet.busy && sheet.jmap => t!("accounts-checking-jmap-password"),
+                        _ if sheet.busy && sheet.pending.is_some() => t!("accounts-checking"),
                         _ if sheet.busy => t!("accounts-checking-password"),
+                        _ if sheet.pending.is_some() => t!("accounts-type-code"),
+                        _ if sheet.tuta => t!("accounts-kept-tuta"),
                         _ if sheet.jmap && sheet.fastmail => t!("accounts-kept-token"),
                         _ if sheet.jmap => t!("accounts-kept-jmap"),
                         _ => t!("accounts-kept-password"),
@@ -1809,6 +1943,53 @@ impl Nimbra {
     }
 }
 
+/// The one secret an account without servers of its own signs in with, and what it is for.
+enum OneSecret {
+    /// A JMAP server, and its API token or password.
+    Jmap(crate::jmap::Server, String),
+    Tuta(crate::tuta::SavedSession),
+}
+
+impl OneSecret {
+    /// Keeps it in the keychain as `account`'s; a Tuta session in place of one from before
+    /// closes that. Blocking (Keychain; network, for Tuta).
+    fn store(&self, account: &str) -> anyhow::Result<()> {
+        match self {
+            OneSecret::Jmap(_, token) => crate::jmap::store_token(account, token),
+            OneSecret::Tuta(session) => {
+                crate::tuta::revoke_session(account);
+                crate::tuta::store_session(account, session)
+            }
+        }
+    }
+
+    /// Not kept anywhere, nor is its session at Tuta.
+    fn abandon(self) {
+        if let OneSecret::Tuta(session) = self {
+            std::thread::spawn(move || crate::tuta::close_session(&session));
+        }
+    }
+
+    /// Takes back `store`, the account not being kept after all. Blocking, as `store`.
+    fn forget(&self, account: &str) {
+        match self {
+            OneSecret::Jmap(..) => crate::jmap::forget_token(account),
+            OneSecret::Tuta(session) => {
+                crate::tuta::close_session(session);
+                crate::tuta::forget_session(account);
+            }
+        }
+    }
+}
+
+/// Signs in to Tuta with the password, as `Checked::Tuta` has it. Network.
+fn sign_in_to_tuta(
+    email: &str,
+    password: &str,
+) -> Result<SignIn, (anyhow::Error, Option<crate::tuta::PendingSession>)> {
+    crate::tuta::sign_in(email, password).map_err(|error| (error, None))
+}
+
 /// What finding the servers and checking the password came to.
 enum Checked {
     /// A Google address with no password typed: signed in with Google instead.
@@ -1816,6 +1997,9 @@ enum Checked {
     /// An address with JMAP (Fastmail's, or its domain's `.well-known/jmap`) and no
     /// password typed: it signs in with an API token instead.
     Jmap { fastmail: bool },
+    /// A Tuta address: what its sign-in came to, a refused code with the sign-in to try it
+    /// on again.
+    Tuta(Result<SignIn, (anyhow::Error, Option<crate::tuta::PendingSession>)>),
     /// A provider that only takes its own sign-in (Microsoft).
     OAuth(&'static str),
     /// Servers found, but no password was typed to check them with.
@@ -1865,6 +2049,13 @@ fn find_and_check(
     typed: Option<Servers>,
     jmap_allowed: bool,
 ) -> Checked {
+    if typed.is_none() && crate::tuta::is_tuta(email) {
+        return if typed_password.is_empty() {
+            Checked::NoPassword
+        } else {
+            Checked::Tuta(sign_in_to_tuta(email, typed_password))
+        };
+    }
     // An address with JMAP goes on over it: Fastmail's with an API token when no password
     // is typed (one typed goes on over IMAP: a Fastmail app password, say), any other with
     // the password. Never for servers typed in, nor once "Use IMAP instead" was chosen
@@ -2003,7 +2194,7 @@ fn check_jmap(
         None => match crate::jmap::discover(email) {
             Ok(Some(found)) => (found.session_url, None),
             Ok(None) => return JmapChecked::NotFound,
-            Err(error) => return JmapChecked::Failed(explain_jmap(&error)),
+            Err(error) => return JmapChecked::Failed(explain_sign_in(&error)),
         },
     };
     let checked = if fastmail {
@@ -2016,13 +2207,13 @@ fn check_jmap(
     };
     match checked {
         Ok(server) => JmapChecked::Works(server, secret),
-        Err(error) => JmapChecked::Failed(explain_jmap(&error)),
+        Err(error) => JmapChecked::Failed(explain_sign_in(&error)),
     }
 }
 
-/// A readable reason a JMAP sign-in failed: the server's refusal as it is (it says what
-/// to do), or that it could not be reached.
-fn explain_jmap(error: &anyhow::Error) -> SharedString {
+/// A readable reason a JMAP or Tuta sign-in failed: the server's refusal as it is (it says
+/// what to do), or that it could not be reached.
+fn explain_sign_in(error: &anyhow::Error) -> SharedString {
     if error.is::<crate::jmap::Refused>() {
         error_text(error).into()
     } else if error.is::<mail::Offline>() {
@@ -2908,6 +3099,7 @@ impl Nimbra {
         sheet.slid = [(None, 0); 2];
         sheet.looked_up = None;
         sheet.chose_password = None;
+        sheet.drop_code(cx);
         if sheet.gmail || sheet.jmap {
             sheet.gmail = false;
             sheet.use_password(cx);
@@ -3329,6 +3521,9 @@ impl AccountSheet {
         if self.conversion.is_none() {
             order.insert(0, focus(&self.email));
         }
+        if self.pending.is_some() {
+            order.push(focus(&self.code));
+        }
         if self.manual {
             order.extend([
                 focus(&self.username),
@@ -3403,6 +3598,13 @@ impl AccountSheet {
             input.set(String::new(), 0, cx);
             input.set_placeholder(&t!("accounts-password-hint"), cx);
         });
+    }
+
+    /// Forgets a sign-in waiting for its code, and the code typed for it.
+    fn drop_code(&mut self, cx: &mut Context<Nimbra>) {
+        self.pending = None;
+        self.code
+            .update(cx, |input, cx| input.set(String::new(), 0, cx));
     }
 
     /// Whose app password the message shown asks for (its button is shown).
@@ -3847,6 +4049,7 @@ mod tests {
             oauth: None,
             aliases: Vec::new(),
             jmap: None,
+            tuta: false,
             own: Default::default(),
         };
         let mut settings = Settings {
@@ -4054,9 +4257,9 @@ mod tests {
     #[test]
     fn a_refused_token_says_what_to_do_and_an_unreachable_server_says_so() {
         let refused = anyhow::anyhow!(crate::jmap::Refused("That token cannot send mail.".into()));
-        assert_eq!(explain_jmap(&refused), "That token cannot send mail.");
+        assert_eq!(explain_sign_in(&refused), "That token cannot send mail.");
         assert_eq!(
-            explain_jmap(&anyhow::Error::from(mail::Offline)),
+            explain_sign_in(&anyhow::Error::from(mail::Offline)),
             "The server could not be reached. Check the connection and try again."
         );
         assert!(matches!(
@@ -4423,6 +4626,7 @@ mod signing_in_again_tests {
             oauth: Some(crate::microsoft::PROVIDER.into()),
             aliases: Vec::new(),
             jmap: None,
+            tuta: false,
             own: Default::default(),
         };
         let share = account

@@ -494,6 +494,15 @@ pub fn attachment_pill(t: &Theme, what: Attached) -> Div {
         )
 }
 
+/// A button's icon colours, at rest and under the pointer: trash is red in both.
+pub fn icon_colors(t: &Theme, name: &str) -> (Hsla, Hsla) {
+    if name == "trash" {
+        (t.red, t.red)
+    } else {
+        (t.text2, t.text)
+    }
+}
+
 /// A square icon button. On hover the background lights up and the icon brightens; give it
 /// an id and `.press(t)` for the pressed state.
 pub fn icon_button(t: &Theme, name: &str) -> Div {
@@ -503,7 +512,8 @@ pub fn icon_button(t: &Theme, name: &str) -> Div {
 /// `icon_button` with its glyph moved by `dx`, `dy` points in the box, for a glyph whose
 /// weight is off its middle (the send plane's tip pulls it up and right).
 pub fn icon_button_nudged(t: &Theme, name: &str, dx: f32, dy: f32) -> Div {
-    let (hover, bright) = (t.hover, t.text);
+    let hover = t.hover;
+    let (rest, bright) = icon_colors(t, name);
     div()
         .group("icon-button")
         .flex()
@@ -516,7 +526,7 @@ pub fn icon_button_nudged(t: &Theme, name: &str, dx: f32, dy: f32) -> Div {
         .own_press()
         .hover(move |s| s.bg(hover))
         .child(
-            icon(name, 16., t.text2)
+            icon(name, 16., rest)
                 .relative()
                 .left(dp(dx))
                 .top(dp(dy))

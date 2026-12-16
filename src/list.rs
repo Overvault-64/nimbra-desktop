@@ -383,7 +383,7 @@ impl Nimbra {
             button(t, ButtonKind::Secondary, &label, None)
                 .id(id)
                 .press_soft()
-                .child(icon(name, 14., t.text2))
+                .child(icon(name, 14., icon_colors(t, name).0))
         };
         let row_of_actions = || div().flex().flex_wrap().justify_center().gap(dp(8.));
         let targets = self.targets();
@@ -1383,7 +1383,8 @@ impl Nimbra {
                             // message: its actions are in the reading pane.
                             .when(quick, |d| {
                                 let quick = |id: &'static str, name: &'static str| {
-                                    let (hover, bright) = (t.hover, t.text);
+                                    let hover = t.hover;
+                                    let (rest, bright) = icon_colors(t, name);
                                     div()
                                         .id((id, i))
                                         .group("quick")
@@ -1400,10 +1401,9 @@ impl Nimbra {
                                             cx.stop_propagation()
                                         })
                                         .child(
-                                            icon(name, 15., t.text2)
-                                                .group_hover("quick", move |s| {
-                                                    s.text_color(bright)
-                                                }),
+                                            icon(name, 15., rest).group_hover("quick", move |s| {
+                                                s.text_color(bright)
+                                            }),
                                         )
                                 };
                                 let buttons = self.row_buttons(i, m);

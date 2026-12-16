@@ -1029,8 +1029,9 @@ impl Nimbra {
             .collect()
     }
 
-    /// Send later: saves the draft, then sends it from this Mac at `at`.
-    pub(super) fn schedule_send(&mut self, at: i64, cx: &mut Context<Self>) {
+    /// Send later: saves the draft, then sends it from this Mac at `at`. `confirmed`: as in
+    /// `send_mail`.
+    pub(super) fn schedule_send(&mut self, at: i64, confirmed: bool, cx: &mut Context<Self>) {
         let demo = self.connection.is_none();
         let nowhere_to_keep = self.store.is_none();
         let remind = self.settings.attachment_reminder;
@@ -1047,6 +1048,9 @@ impl Nimbra {
             cx.notify();
             return;
         }
+        if composer.checking {
+            return;
+        }
         if composer.moving_to.is_some() {
             composer.error = Some(moving_attachments());
             cx.notify();
@@ -1058,8 +1062,17 @@ impl Nimbra {
             cx.notify();
             return;
         }
-        if composer.forgot_attachment(remind, Some(at), cx) {
+        // Confirmed: the reminder was passed on the way to the confirmation.
+        if !confirmed && composer.forgot_attachment(remind, Some(at), cx) {
             cx.notify();
+            return;
+        }
+        let from = composer.account.clone();
+        let account = from.as_ref().unwrap_or(&self.account_id);
+        let outside = outside_tuta(&self.settings.accounts, account, &outgoing);
+        if !confirmed && !outside.is_empty() {
+            let client = self.client_for(from.as_deref());
+            self.look_up_ordinary(client, outside, Some(at), cx);
             return;
         }
         let Some(mut composer) = self.compose.take() else {
@@ -1258,8 +1271,9 @@ impl Nimbra {
     }
 
     /// Sends what was written, after a few seconds in which it can be undone. Only ever
-    /// runs from the Send button or its shortcut.
-    pub(super) fn send_mail(&mut self, cx: &mut Context<Self>) {
+    /// runs from the Send button or its shortcut, again once `confirmed` when people outside
+    /// Tuta are to be asked about first (`look_up_ordinary`).
+    pub(super) fn send_mail(&mut self, confirmed: bool, cx: &mut Context<Self>) {
         let demo = self.is_demo();
         let from = self.compose.as_ref().and_then(|c| c.account.clone());
         let client = self.client_for(from.as_deref());
@@ -1269,7 +1283,7 @@ impl Nimbra {
         let Some(composer) = &mut self.compose else {
             return;
         };
-        if composer.sending {
+        if composer.sending || composer.checking {
             return;
         }
         if composer.moving_to.is_some() {
@@ -1297,7 +1311,8 @@ impl Nimbra {
         let Some(composer) = &mut self.compose else {
             return;
         };
-        if composer.forgot_attachment(remind, None, cx) {
+        // Confirmed: the reminder was passed on the way to the confirmation.
+        if !confirmed && composer.forgot_attachment(remind, None, cx) {
             cx.notify();
             return;
         }
@@ -1315,6 +1330,11 @@ impl Nimbra {
             cx.notify();
             return;
         };
+        let outside = outside_tuta(&self.settings.accounts, &account, &outgoing);
+        if !confirmed && !outside.is_empty() {
+            self.look_up_ordinary(Some(client), outside, None, cx);
+            return;
+        }
         let mail = QueuedMail {
             draft_id: composer.draft_id.clone(),
             outgoing: super::composer::sent_as(&self.settings.accounts, &account, outgoing),
@@ -1509,11 +1529,13 @@ fn bare(person: &str) -> String {
 }
 
 impl Nimbra {
-    /// An assistant asks to send one of its drafts: the whole message is shown, and only a
-    /// yes sends it. One question at a time; and never in the sample mail.
-    pub(super) fn ask_to_send_for_assistant(
+    /// An assistant asks to send one of its drafts (`ask_to_send_for_assistant`): the whole
+    /// message is shown, with who gets it as ordinary mail, and only a yes sends it. One
+    /// question at a time; and never in the sample mail.
+    pub(super) fn show_assistant_send(
         &mut self,
         asked: crate::mcp::SendAsked,
+        ordinary: Option<Ordinary>,
         cx: &mut Context<Self>,
     ) {
         if self.is_demo() {
@@ -1555,6 +1577,7 @@ impl Nimbra {
             email: asked.email,
             draft,
             unknown,
+            ordinary,
             answer: Answer::new(asked.answer),
         })));
         // Nimbra may be behind the assistant's window.

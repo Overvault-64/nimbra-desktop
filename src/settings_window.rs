@@ -5321,6 +5321,10 @@ impl SettingsWindow {
         let (provider, provider_name) = provider_of(&account);
         let microsoft = provider == Provider::Microsoft && account.oauth.is_some();
         let (label, detail) = match (&account.jmap, &account.servers) {
+            _ if account.tuta => (
+                t!("settings-account-sign-in-again"),
+                t!("settings-account-tuta-detail"),
+            ),
             (Some(server), _) if server.is_fastmail() => (
                 t!("settings-account-new-token"),
                 t!("settings-account-token-detail"),
@@ -6621,12 +6625,12 @@ impl SettingsWindow {
                     .border_color(t.border)
                     .cursor_pointer()
                     .hover({
-                        let rose = t.rose;
-                        move |s| s.bg(rose.opacity(0.1)).border_color(rose.opacity(0.35))
+                        let red = t.red;
+                        move |s| s.bg(red.opacity(0.1)).border_color(red.opacity(0.35))
                     })
                     .press_soft()
                     .tooltip(tip(t.dark, t!("settings-signature-delete"), ""))
-                    .child(icon("trash", 15., t.rose))
+                    .child(icon("trash", 15., t.red))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.confirm_delete = Some(delete.clone());
                         this.dialog_return = Some(this.stops.handle("sig-delete", cx));
@@ -9430,6 +9434,9 @@ enum Provider {
 
 /// The account's provider, and the words for its tooltip.
 fn provider_of(account: &crate::settings::AccountRef) -> (Provider, String) {
+    if account.tuta {
+        return (Provider::Other, "Tuta".into());
+    }
     if let Some(server) = &account.jmap {
         return (Provider::Other, jmap_provider(server).into());
     }
@@ -9817,6 +9824,7 @@ mod provider_tests {
             oauth: oauth.map(str::to_string),
             aliases: Vec::new(),
             jmap: None,
+            tuta: false,
             own: Default::default(),
         }
     }
@@ -9864,6 +9872,12 @@ mod provider_tests {
             provider_of(&jmap("https://example.com/.well-known/jmap")),
             (Provider::Other, "JMAP".to_string())
         );
+        // Nor has a Tuta account.
+        let tuta = crate::settings::AccountRef {
+            tuta: true,
+            ..account(None, None)
+        };
+        assert_eq!(provider_of(&tuta), (Provider::Other, "Tuta".to_string()));
     }
 
     #[test]

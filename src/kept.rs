@@ -1002,8 +1002,8 @@ impl Nimbra {
         let asked = Asked::now(self.changes_seen());
         // The account's address once a session per mailbox, as a first listing asks it.
         let first = !self.paged.contains(&view);
-        let jmap = self.kind_of(&self.account_id) == Some(AccountKind::Jmap);
-        let known_email = if jmap && first {
+        let at_once = lists_at_once(self.kind_of(&self.account_id));
+        let known_email = if at_once && first {
             self.email_of(&self.account_id)
         } else {
             None
@@ -1026,7 +1026,7 @@ impl Nimbra {
             messages,
             depth,
             first,
-            jmap,
+            at_once,
             known_email,
             need_labels,
             known_ids,

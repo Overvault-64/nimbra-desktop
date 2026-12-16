@@ -95,6 +95,13 @@ compose-discard = Discard
 compose-cancel = Cancel
 compose-save-draft = Save draft
 
+# Asked before a Tuta account sends to people who do not use Tuta.
+compose-ordinary-title = Send as ordinary mail?
+# { $who } is their addresses, separated by commas.
+compose-ordinary-detail = Not on Tuta: { $who }. There the message goes as ordinary mail, encrypted only on its way.
+# The same, when Tuta could not be asked who uses it.
+compose-ordinary-unsure = Tuta did not say whether it has { $who }. If it doesn’t, the message goes there as ordinary mail, encrypted only on its way.
+
 # Notices and errors
 compose-draft-discarded = Draft discarded
 compose-desk-busy = Finish the message in that window first, then put this one back.

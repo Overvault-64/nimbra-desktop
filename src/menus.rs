@@ -2443,21 +2443,21 @@ impl Nimbra {
                 vec![
                     ("folder", t!("actions-menu-edit"), t.text2),
                     ("folder", t!("actions-menu-new-folder-inside"), t.text2),
-                    ("trash", t!("actions-menu-delete-folder"), t.rose),
+                    ("trash", t!("actions-menu-delete-folder"), t.red),
                 ]
             }
             Menu::Label(_) => vec![
                 ("tag", t!("actions-menu-edit"), t.text2),
                 ("tag", t!("actions-menu-new-label-inside"), t.text2),
-                ("trash", t!("actions-menu-delete-label"), t.rose),
+                ("trash", t!("actions-menu-delete-label"), t.red),
             ],
             Menu::EveryLabel(_) if self.shows_folders() => vec![
                 ("folder", t!("actions-menu-edit"), t.text2),
-                ("trash", t!("actions-menu-delete-folder"), t.rose),
+                ("trash", t!("actions-menu-delete-folder"), t.red),
             ],
             Menu::EveryLabel(_) => vec![
                 ("tag", t!("actions-menu-edit"), t.text2),
-                ("trash", t!("actions-menu-delete-label"), t.rose),
+                ("trash", t!("actions-menu-delete-label"), t.red),
             ],
             // Each hidden one to show again, then them all, then Settings.
             Menu::Hidden(section) => {
@@ -2509,7 +2509,7 @@ impl Nimbra {
                         mail::Bin::Spam => "spam",
                         mail::Bin::Trash => "trash",
                     };
-                    items.push(("trash", t!("actions-menu-empty-bin", bin = bin), t.rose));
+                    items.push(("trash", t!("actions-menu-empty-bin", bin = bin), t.red));
                 }
                 items
             }
@@ -2524,7 +2524,7 @@ impl Nimbra {
                 let menu = self.message_menu(index);
                 self.message_actions = menu.iter().map(|(action, _, _)| *action).collect();
                 menu.into_iter()
-                    .map(|(_, icon, label)| (icon, label, t.text2))
+                    .map(|(_, icon, label)| (icon, label, icon_colors(&t, icon).0))
                     .collect()
             }
             Menu::Row(index) => {
@@ -2625,7 +2625,7 @@ impl Nimbra {
                             ),
                             _ => action.label(),
                         };
-                        (name, label, t.text2)
+                        (name, label, icon_colors(&t, name).0)
                     })
                     .collect();
                 arrows = (0..actions.len())

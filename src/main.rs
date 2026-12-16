@@ -103,7 +103,7 @@ mod x11;
 // The engine, as it was before it moved to its own crate: `crate::mail` and the like.
 use nimbra_core::{
     blocking, contacts, discover, gmail, imap_mail, jmap, leaving, mail, mailto, microsoft, outbox,
-    rich, scheduled, sending, servers, settings, signature, smime, smtp, store, tls,
+    rich, scheduled, sending, servers, settings, signature, smime, smtp, store, tls, tuta,
 };
 
 use std::borrow::Cow;

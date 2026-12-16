@@ -738,10 +738,10 @@ impl Nimbra {
         let count_ids = listing::count_ids(self.labels.iter().map(|l| l.id.as_str()));
         // Recounted when the feed brings changes. Labels this connection has not counted
         // yet (or not for a while) are counted once the changes are in the list
-        // (`count_shown`), not before: on IMAP that can take a while. JMAP's counts are one
-        // request, and come with the feed.
-        let jmap = self.kind_of(&self.account_id) == Some(AccountKind::Jmap);
-        let due = !jmap && listing::counts_due(&*client, &count_ids);
+        // (`count_shown`), not before: on IMAP that can take a while. JMAP's and Tuta's
+        // counts are one request, and come with the feed.
+        let due = !lists_at_once(self.kind_of(&self.account_id))
+            && listing::counts_due(&*client, &count_ids);
         let count = !due;
         let count_after = due.then(|| count_ids.clone());
         // From this Mac, a list has no token for its next page.
@@ -1161,8 +1161,8 @@ impl Nimbra {
             self.labels_listed = true;
             self.synced_to = saved.synced_to;
         }
-        // A fresh JMAP inbox already requests the folders with its sync point.
-        if self.kind_of(&self.account_id) == Some(AccountKind::Jmap)
+        // A fresh JMAP or Tuta inbox already requests the folders with its sync point.
+        if lists_at_once(self.kind_of(&self.account_id))
             && view == View::Inbox
             && self.labels.is_empty()
             && mails.as_ref().is_none_or(Vec::is_empty)

@@ -25,7 +25,8 @@ use crate::theme::{Theme, Tone, c, fade, gradient};
 use crate::toast::{self, Toast};
 use crate::ui::{
     Attached, ButtonKind, OwnPress, Press, attachment_pill, avatar, button, dp, from_screen, icon,
-    icon_button, icon_button_nudged, kbd, meta, mono, overline, pill, shadow, tip, to_screen, zoom,
+    icon_button, icon_button_nudged, icon_colors, kbd, meta, mono, overline, pill, shadow, tip,
+    to_screen, zoom,
 };
 use crate::webview::HtmlView;
 use nimbra_core::accounts::Kind as AccountKind;
@@ -64,6 +65,10 @@ use composer::*;
 #[path = "outgoing.rs"]
 mod outgoing;
 
+#[path = "ordinary.rs"]
+mod ordinary;
+use ordinary::{Ordinary, outside_tuta};
+
 #[path = "scheduled_view.rs"]
 mod scheduled_view;
 use scheduled_view::{SCHEDULED_LABEL, scheduled_row};
@@ -74,6 +79,7 @@ use menus::*;
 
 #[path = "accounts.rs"]
 mod accounts;
+use accounts::lists_at_once;
 
 #[path = "apple_contacts.rs"]
 mod apple_contacts;
@@ -406,6 +412,8 @@ pub(crate) struct AssistantSend {
     pub(crate) draft: mail::Draft,
     /// Recipients the account has never written with: worth a second look.
     pub(crate) unknown: Vec<String>,
+    /// Who gets it as ordinary mail, from a Tuta account.
+    ordinary: Option<Ordinary>,
     pub(crate) answer: Answer<Result<String, String>>,
 }
 
@@ -991,8 +999,8 @@ pub struct Nimbra {
     /// The details' chips' widths, and the room their lines have, as last laid out (design
     /// points), by key: the lines are broken from them (`reading::chip_lines`).
     chip_sizes: std::rc::Rc<std::cell::RefCell<HashMap<String, f32>>>,
-    /// Closing a composer with something in it: asking whether to save it as a draft.
-    compose_ask: bool,
+    /// The question over the composer, while one is asked.
+    compose_ask: Option<ComposeAsk>,
     /// When that question opened (a stray Esc right after it must not cancel it).
     compose_ask_at: Option<std::time::Instant>,
     /// The composer is in a window of its own (detached), so it always fills it.
@@ -2159,7 +2167,7 @@ impl Nimbra {
             desk_depth: 0,
             compose_detached: false,
             compose_home: None,
-            compose_ask: false,
+            compose_ask: None,
             compose_ask_at: None,
             ask_return: None,
             modal_shown: false,
@@ -3012,7 +3020,7 @@ impl Nimbra {
                         t!("app-delete-proton-label-body")
                     } else if proton_folder {
                         t!("app-delete-proton-folder-body")
-                    } else if self.folders_hold_mail(&self.account_id) {
+                    } else if self.folder_holds_mail(&self.account_id, id) {
                         t!("app-delete-folder-body")
                     } else {
                         t!("app-delete-label-body")
@@ -3038,18 +3046,20 @@ impl Nimbra {
                 t!("app-allow-assistant-body", name = short(client, 30)),
                 t!("app-allow-assistant"),
             ),
-            Some(Ask::SendForAssistant(send)) => (
-                t!(
-                    "app-assistant-send-title",
-                    name = short(&assistant_name(&send.client), 30)
-                ),
-                t!(
+            Some(Ask::SendForAssistant(send)) => {
+                let name = short(&assistant_name(&send.client), 30);
+                let title = t!("app-assistant-send-title", name = name.clone());
+                let body = t!(
                     "app-assistant-send-body",
-                    name = short(&assistant_name(&send.client), 30),
+                    name = name,
                     account = send.email.clone()
-                ),
-                t!("app-assistant-send"),
-            ),
+                );
+                let body = match &send.ordinary {
+                    Some(ordinary) => format!("{body} {}", ordinary.detail()).into(),
+                    None => body,
+                };
+                (title, body, t!("app-assistant-send"))
+            }
             None => (
                 SharedString::default(),
                 SharedString::default(),
@@ -3681,6 +3691,8 @@ impl Nimbra {
                 t!("app-password-refused")
             } else if self.kind_of(&self.account_id) == Some(AccountKind::Jmap) {
                 t!("app-token-refused")
+            } else if self.kind_of(&self.account_id) == Some(AccountKind::Tuta) {
+                t!("app-tuta-ended")
             } else if self.servers_of(&self.account_id).is_some() {
                 t!("app-password-refused")
             } else {
@@ -4135,6 +4147,7 @@ impl Nimbra {
         let own_servers = self.own_servers();
         let jmap = self.kind_of(&self.account_id) == Some(AccountKind::Jmap);
         let jmap_password = jmap && self.jmap_password(&self.account_id);
+        let tuta = self.kind_of(&self.account_id) == Some(AccountKind::Tuta);
         let gmail_password = servers.is_some_and(|s| s.is_gmail());
         let microsoft = self.is_microsoft(&self.account_id);
         // No account yet, while Google's sign-in is closed to new accounts: Gmail comes in
@@ -4165,6 +4178,11 @@ impl Nimbra {
                 Status::SignedOut if jmap => (
                     t!("app-status-sign-in-again"),
                     t!("app-status-jmap-token"),
+                    Some(t!("app-status-sign-in")),
+                ),
+                Status::SignedOut if tuta => (
+                    t!("app-status-sign-in-again"),
+                    t!("app-tuta-ended"),
                     Some(t!("app-status-sign-in")),
                 ),
                 Status::SignedOut if own_servers => (
@@ -4891,7 +4909,7 @@ impl Nimbra {
                     this.open_compose(ComposeKind::Reply, cx)
                 }
             }))
-            .on_action(cx.listener(|this, _: &SendMail, _, cx| this.send_mail(cx)))
+            .on_action(cx.listener(|this, _: &SendMail, _, cx| this.send_mail(false, cx)))
             .on_action(cx.listener(|this, _: &SaveDraft, _, cx| this.save_draft(cx)))
             .on_action(cx.listener(|this, _: &AttachFiles, _, cx| {
                 if this.compose.is_some() {

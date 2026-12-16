@@ -179,6 +179,7 @@ pub(super) fn kind_of(account: &nimbra_core::settings::AccountRef) -> &'static s
         Kind::Gmail => "Gmail",
         Kind::Microsoft => "Microsoft",
         Kind::Jmap => "JMAP",
+        Kind::Tuta => "Tuta",
         Kind::Imap if account.servers.as_ref().is_some_and(|s| s.is_gmail()) => {
             "Gmail over IMAP (app password)"
         }
