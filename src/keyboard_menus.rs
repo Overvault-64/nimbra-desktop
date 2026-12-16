@@ -687,9 +687,9 @@ impl Nimbra {
             SideAction::MoveDown => ("down", t!("actions-menu-move-down"), t.text2),
             SideAction::Mute => ("bell-off", t!("actions-menu-mute-notifications"), t.text2),
             SideAction::Unmute => ("bell", t!("actions-menu-unmute-notifications"), t.text2),
-            SideAction::Delete if folders => ("trash", t!("actions-menu-delete-folder"), t.rose),
-            SideAction::Delete if tag => ("trash", t!("actions-menu-delete-tag"), t.rose),
-            SideAction::Delete => ("trash", t!("actions-menu-delete-label"), t.rose),
+            SideAction::Delete if folders => ("trash", t!("actions-menu-delete-folder"), t.red),
+            SideAction::Delete if tag => ("trash", t!("actions-menu-delete-tag"), t.red),
+            SideAction::Delete => ("trash", t!("actions-menu-delete-label"), t.red),
             SideAction::Hide => ("eye", t!("actions-menu-hide-from-sidebar"), t.text2),
             SideAction::Show => ("eye", t!("actions-menu-show-in-sidebar"), t.text2),
             SideAction::ResetOrder if matches!(menu, Menu::Label(_) | Menu::EveryLabel(_)) => {
@@ -713,7 +713,7 @@ impl Nimbra {
                     Some(mail::Bin::Spam) => "spam",
                     _ => "trash",
                 };
-                ("trash", t!("actions-menu-empty-bin", bin = bin), t.rose)
+                ("trash", t!("actions-menu-empty-bin", bin = bin), t.red)
             }
         }
     }

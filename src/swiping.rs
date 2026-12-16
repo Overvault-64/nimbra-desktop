@@ -205,7 +205,7 @@ fn buttons_for(
                 label: t!("actions-swipe-button-delete"),
                 name: t!("actions-swipe-button-delete-tip"),
                 shortcut: "trash",
-                color: t.rose,
+                color: t.red,
             },
             SwipeAction::Trash if in_drafts => Button {
                 action,
@@ -213,7 +213,7 @@ fn buttons_for(
                 label: t!("compose-discard"),
                 name: t!("reading-discard-draft"),
                 shortcut: "trash",
-                color: t.rose,
+                color: t.red,
             },
             SwipeAction::Trash => Button {
                 action,
@@ -221,7 +221,7 @@ fn buttons_for(
                 label: t!("actions-swipe-button-trash"),
                 name: t!("actions-swipe-button-trash-tip"),
                 shortcut: "trash",
-                color: t.rose,
+                color: t.red,
             },
             SwipeAction::Read => Button {
                 action,
