@@ -6162,12 +6162,12 @@ impl SettingsWindow {
                     .border_color(t.border)
                     .cursor_pointer()
                     .hover({
-                        let rose = t.rose;
-                        move |s| s.bg(rose.opacity(0.1)).border_color(rose.opacity(0.35))
+                        let red = t.red;
+                        move |s| s.bg(red.opacity(0.1)).border_color(red.opacity(0.35))
                     })
                     .press_soft()
                     .tooltip(tip(t.dark, t!("settings-signature-delete"), ""))
-                    .child(icon("trash", 15., t.rose))
+                    .child(icon("trash", 15., t.red))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.confirm_delete = Some(delete.clone());
                         this.dialog_return = Some(this.stops.handle("sig-delete", cx));

@@ -441,10 +441,20 @@ pub fn attachment_pill(t: &Theme) -> Div {
 /// for it before the subject is cut.
 pub const ATTACHMENT_PILL_WIDTH: f32 = 6. + 12. + 6. + 2.;
 
+/// A button's icon colours, at rest and under the pointer: trash is red in both.
+pub fn icon_colors(t: &Theme, name: &str) -> (Hsla, Hsla) {
+    if name == "trash" {
+        (t.red, t.red)
+    } else {
+        (t.text2, t.text)
+    }
+}
+
 /// A square icon button. On hover the background lights up and the icon brightens; give it
 /// an id and `.press(t)` for the pressed state.
 pub fn icon_button(t: &Theme, name: &str) -> Div {
-    let (hover, bright) = (t.hover, t.text);
+    let hover = t.hover;
+    let (rest, bright) = icon_colors(t, name);
     div()
         .group("icon-button")
         .flex()
@@ -456,7 +466,7 @@ pub fn icon_button(t: &Theme, name: &str) -> Div {
         .cursor_pointer()
         .own_press()
         .hover(move |s| s.bg(hover))
-        .child(icon(name, 16., t.text2).group_hover("icon-button", move |s| s.text_color(bright)))
+        .child(icon(name, 16., rest).group_hover("icon-button", move |s| s.text_color(bright)))
 }
 
 /// Whether the keyboard moved the focus last (Tab, the arrows), rather than a click: the

@@ -602,6 +602,11 @@ impl Nimbra {
                         .pb(dp(4.))
                         .child(overline(crate::i18n::upper(h), t.text3))
                 });
+                // A command's trash deletes; a place's only names it.
+                let (rest, bright) = match row.run {
+                    PaletteRun::Command(_) => icon_colors(t, row.icon),
+                    _ => (t.text2, t.text),
+                };
                 let line = div()
                     .id(("palette-row", i))
                     .flex()
@@ -617,7 +622,7 @@ impl Nimbra {
                         this.palette_sel = i;
                         this.run_palette(cx)
                     }))
-                    .child(icon(row.icon, 16., if active { t.text } else { t.text2 }))
+                    .child(icon(row.icon, 16., if active { bright } else { rest }))
                     .child(
                         div()
                             .flex_none()

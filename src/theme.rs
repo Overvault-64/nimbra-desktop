@@ -44,6 +44,8 @@ pub struct Theme {
     pub faint: Hsla,
     pub violet: Hsla,
     pub rose: Hsla,
+    /// What deletes (`icon_colors`): the palette's rose, or red where that is a pink.
+    pub red: Hsla,
     pub amber: Hsla,
     pub mint: Hsla,
     pub sky: Hsla,
@@ -445,6 +447,11 @@ impl Theme {
         } else {
             (0.035, 0.09, 0.07, 0.12, 0.04, 0.09, 0.14, 0.6)
         };
+        let red = if colors == Colors::Nimbra {
+            c(palette(Colors::Mono, dark).accents[1], 1.)
+        } else {
+            rose
+        };
         let tints = if colors == Colors::Mono {
             [text2; 5]
         } else {
@@ -466,6 +473,7 @@ impl Theme {
             faint,
             violet,
             rose,
+            red,
             amber,
             mint,
             sky,

@@ -25,7 +25,8 @@ use crate::theme::{Theme, Tone, c, fade, gradient};
 use crate::toast::{self, Toast};
 use crate::ui::{
     ATTACHMENT_PILL_WIDTH, ButtonKind, OwnPress, Press, attachment_pill, avatar, button, dp,
-    from_screen, icon, icon_button, kbd, meta, mono, overline, pill, shadow, tip, to_screen, zoom,
+    from_screen, icon, icon_button, icon_colors, kbd, meta, mono, overline, pill, shadow, tip,
+    to_screen, zoom,
 };
 use crate::webview::HtmlView;
 use nimbra_core::accounts::Kind as AccountKind;
