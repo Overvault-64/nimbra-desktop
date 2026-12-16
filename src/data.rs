@@ -429,7 +429,7 @@ impl Mail {
 }
 
 /// Combines a freshly fetched mailbox listing with what is already in memory (the
-/// engine's `listing::merge`, which also reads again a draft thread whose date moved).
+/// engine's `listing::merge`).
 pub fn merge(cached: &[Mail], fresh: Vec<Mail>) -> Vec<Mail> {
     let mut old_ids: std::collections::HashMap<(&str, Option<&str>), &[String]> =
         std::collections::HashMap::new();
@@ -471,13 +471,14 @@ pub fn flatten_mails(mails: Vec<Mail>) -> Vec<Mail> {
 }
 
 /// `now`, a thread listed anew without its messages, with those `old` holds of it (`merge`
-/// leaves them out once the preview or the message count is another): what the reader shows
+/// leaves them out once the thread has changed): what the reader shows
 /// until they are read again. Its labels and unread mark are as listed now.
 pub fn with_messages_of(old: &Mail, now: &Mail) -> Option<Mail> {
     let mut as_before = now.clone();
     as_before.snippet = old.snippet.clone();
     as_before.thread = old.thread.clone();
     as_before.timestamp_ms = old.timestamp_ms;
+    as_before.newest_ms = old.newest_ms;
     // Listed with a draft more, or less: its other messages are the same.
     as_before.message_labels = old.message_labels.clone();
     let mut shown = merge(std::slice::from_ref(old), vec![as_before]).pop()?;
@@ -1390,6 +1391,7 @@ mod tests {
             oauth: None,
             aliases: Vec::new(),
             jmap: None,
+            tuta: false,
             space: None,
             own: Default::default(),
         };
@@ -1408,7 +1410,7 @@ mod tests {
         let row = |at: i64, loaded: bool, labels: &[&str], body: &'static str| {
             let mut m = mail("Ana", "A", Tone::Mint, "Plan", "1x PLA", "11:50");
             m.row.id = Some("t1".into());
-            m.row.timestamp_ms = at;
+            m.row.newest_ms = Some(at);
             m.row.thread = Some("4".into());
             m.row.loaded = loaded;
             m.row.labels = labels.iter().map(|l| l.to_string()).collect();
@@ -1422,9 +1424,6 @@ mod tests {
         // Not saved again: what was read stays.
         let merged = merge(&kept, vec![row(1_000, false, &["DRAFT"], "")]);
         assert!(merged[0].loaded);
-        // Not a draft: as before (the date alone never drops what was read).
-        let kept = [row(1_000, true, &["INBOX"], "1x PLA")];
-        assert!(merge(&kept, vec![row(61_000, false, &["INBOX"], "")])[0].loaded);
     }
 
     #[test]

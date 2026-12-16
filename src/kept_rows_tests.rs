@@ -149,7 +149,10 @@ fn a_draft_saved_since_is_not_shown_as_it_was_kept() {
         thread.message_labels[0].push("DRAFT".into());
     });
     fake.offline.store(true, SeqCst);
-    nimbra.update(cx, |nimbra, _| nimbra.mails[FAR].timestamp_ms += 1_000);
+    nimbra.update(cx, |nimbra, _| {
+        let newest = nimbra.mails[FAR].newest_ms.as_mut().expect("its date");
+        *newest += 1_000;
+    });
     click(&nimbra, cx, FAR);
     settle(cx);
     assert!(!loaded_rows(&nimbra, cx).contains(&FAR));

@@ -84,6 +84,8 @@ accounts-email = Email
 accounts-password = Password
 accounts-app-password = App password
 accounts-api-token = API token
+# The code of two-step sign-in.
+accounts-code = Code
 accounts-user-name = User name
 accounts-jmap-server = JMAP server
 accounts-incoming = Incoming (IMAP)
@@ -123,6 +125,8 @@ accounts-kept-password = Kept in { $os ->
         [windows] Windows Credential Manager
        *[linux] your login keyring
     }. Two-step sign-in needs an app password.
+accounts-kept-tuta = Only the sign-in is kept, not the password.
+accounts-type-code = Type the code from your authenticator app.
 
 ## What went wrong while adding an account.
 

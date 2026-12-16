@@ -53,7 +53,7 @@ use crate::integration::{self, Event};
 pub struct Linked {
     pub id: String,
     pub email: String,
-    /// gmail, microsoft, imap or jmap.
+    /// gmail, microsoft, imap, jmap or tuta.
     pub kind: &'static str,
     pub client: Arc<mail::Client>,
     /// The account as Settings has it (its aliases, names), and Settings (signatures,
@@ -622,6 +622,7 @@ pub fn linked(
                 Kind::Microsoft => "microsoft",
                 Kind::Imap => "imap",
                 Kind::Jmap => "jmap",
+                Kind::Tuta => "tuta",
             };
             let (waiting, warnings) = waiting(&account.id);
             Some(Linked {

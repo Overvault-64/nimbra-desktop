@@ -15,7 +15,7 @@ fn server() -> Arc<Fake> {
 fn close_and_keep(nimbra: &Entity<Nimbra>, cx: &mut gpui::VisualTestContext) {
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
-    if nimbra.read_with(cx, |n, _| n.compose_ask) {
+    if nimbra.read_with(cx, |n, _| n.compose_ask.is_some()) {
         cx.simulate_keystrokes("enter");
         cx.run_until_parked();
     }
@@ -401,7 +401,7 @@ fn a_draft_kept_here_then_sent_or_discarded_is_not_on_disk_when_quitting_within_
         open_kept(&nimbra, false, cx);
         nimbra.update(cx, |n, cx| {
             if send {
-                n.send_mail(cx)
+                n.send_mail(false, cx)
             } else {
                 n.discard_compose(cx)
             }

@@ -1049,6 +1049,7 @@ pub(crate) fn try_out(path: &std::ffi::OsStr, cx: &mut App) {
             .iter()
             .filter_map(|address| address.as_str().map(String::from))
             .collect(),
+        ordinary: None,
         until: Instant::now() + crate::mcp::SEND_WAIT,
         answer: super::Answer::new(answer),
         ended: super::Answer::new(ended),

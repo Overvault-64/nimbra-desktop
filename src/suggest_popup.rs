@@ -225,8 +225,8 @@ impl Nimbra {
     /// Closes the suggestions window once the composer no longer suggests anything (the
     /// anchor that places it is then not drawn), and gives it the pictures known now.
     pub(super) fn sync_suggestions(&mut self, cx: &mut Context<Self>) {
-        // Never over "Save this draft?": that sheet covers the composer.
-        let suggesting = !self.compose_ask
+        // Never over the composer's question: that sheet covers the composer.
+        let suggesting = self.compose_ask.is_none()
             && self
                 .compose
                 .as_ref()

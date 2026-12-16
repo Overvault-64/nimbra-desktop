@@ -9202,7 +9202,7 @@ mod tests {
             nimbra.unsubscribe(link, Some(ids[1].clone()), None, cx)
         });
         cx.run_until_parked();
-        nimbra.update(cx, |nimbra, cx| nimbra.send_mail(cx));
+        nimbra.update(cx, |nimbra, cx| nimbra.send_mail(false, cx));
         let undo = undo_time(&nimbra, cx);
         wait(cx, undo + std::time::Duration::from_secs(2));
         assert!(work.sent.lock().unwrap().is_empty());

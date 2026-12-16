@@ -138,7 +138,7 @@ app-empty-bin = { $bin ->
 # { $name } is the label’s or folder’s name.
 app-delete-label-title = Eliminare «{ $name }»?
 app-delete-folder-body = È una cartella sul server di questo account: viene eliminata insieme alla posta che contiene.
-app-delete-label-body = L’etichetta viene rimossa da Gmail. La posta a cui era applicata resta dov’è.
+app-delete-label-body = L’etichetta viene rimossa da questo account. La posta a cui era applicata resta dov’è.
 # A label of a JMAP account (Fastmail): its server, not Gmail. “Done” is app-view-done.
 app-delete-jmap-label-body = L’etichetta viene rimossa dal tuo server di posta. La posta che si trova solo lì passa in Fatti; il resto rimane dov’è.
 app-delete-proton-label-body = L’etichetta viene rimossa da Proton Mail. La posta a cui era applicata resta dov’è.
@@ -159,6 +159,7 @@ app-delete-every-label-body = { $n ->
 app-status-sign-in-again = Accedi di nuovo
 app-status-sign-in = Accedi
 app-status-microsoft-ended = Microsoft ha chiuso l’accesso di questo account. Nimbra apre Microsoft nel browser per accedere di nuovo.
+app-tuta-ended = Tuta ha chiuso la sessione di questo account. Accedi di nuovo.
 app-status-waiting-microsoft = In attesa di Microsoft
 app-status-waiting-google = In attesa di Google
 app-status-finish-in-browser = Completa l’accesso nel browser, poi torna qui.

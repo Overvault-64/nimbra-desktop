@@ -107,6 +107,20 @@ fn an_expired_sign_in_is_said_at_once_and_once() {
 }
 
 #[test]
+fn signing_in_again_from_the_notice_shows_a_tuta_account() {
+    let mut app = gpui::TestAppContext::single();
+    let (_one, ids, nimbra, cx) = launched_with(&mut app, &two());
+    nimbra.update(cx, |n, cx| {
+        let home = &mut n.settings.accounts[1];
+        home.servers = None;
+        home.tuta = true;
+        n.sign_in_from_notice(ids[1].clone(), cx);
+        assert_eq!(n.account_id, ids[1]);
+        assert!(n.account_sheet.is_none(), "no form in a closed Settings");
+    });
+}
+
+#[test]
 fn no_account_reached_at_all_is_offline_said_by_the_pill() {
     let servers = two();
     let mut app = gpui::TestAppContext::single();

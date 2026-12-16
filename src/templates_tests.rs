@@ -120,7 +120,7 @@ fn the_send_key_does_not_send_from_the_question() {
     write_new(cx, "mira@example.com", "Lunch", "See you at noon");
     ask_name(&nimbra, cx);
     cx.simulate_keystrokes("ctrl-enter cmd-enter");
-    nimbra.update(cx, |n, cx| n.send_mail(cx));
+    nimbra.update(cx, |n, cx| n.send_mail(false, cx));
     cx.run_until_parked();
     assert!(asking(&nimbra, cx));
     nimbra.read_with(cx, |n, _| {

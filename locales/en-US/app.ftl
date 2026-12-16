@@ -148,7 +148,7 @@ app-empty-bin = { $bin ->
 # { $name } is the label’s or folder’s name.
 app-delete-label-title = Delete “{ $name }”?
 app-delete-folder-body = It is a folder on this account's server: it is deleted with the mail in it.
-app-delete-label-body = The label is removed from Gmail. The mail it was on stays where it is.
+app-delete-label-body = The label is removed from this account. The mail it was on stays where it is.
 # A label of a JMAP account (Fastmail): its server, not Gmail. “Done” is app-view-done.
 app-delete-jmap-label-body = The label is removed from your mail server. Mail that is only in it moves to Done; the rest stays where it is.
 # A label of Proton Mail, through Proton Mail Bridge (not one of its folders).
@@ -171,6 +171,7 @@ app-delete-every-label-body = { $n ->
 app-status-sign-in-again = Sign in again
 app-status-sign-in = Sign in
 app-status-microsoft-ended = Microsoft ended this account’s sign-in. Nimbra opens Microsoft in your browser to sign in again.
+app-tuta-ended = Tuta closed this account’s session. Sign in again.
 app-status-waiting-microsoft = Waiting for Microsoft
 app-status-waiting-google = Waiting for Google
 app-status-finish-in-browser = Finish signing in in your browser, then come back here.

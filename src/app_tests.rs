@@ -141,6 +141,7 @@ pub(super) fn account(
         oauth: None,
         aliases: Vec::new(),
         jmap: None,
+        tuta: false,
         own: Default::default(),
     }
 }
@@ -1165,7 +1166,7 @@ fn a_message_sent_later_goes_at_the_first_check_once_it_is_due() {
     write_new(cx, "mira@example.com", "Lunch", "See you at noon");
     // Due as soon as it is in the list (the schedule is read on the system's clock).
     let now = chrono::Utc::now().timestamp_millis();
-    nimbra.update(cx, |nimbra, cx| nimbra.schedule_send(now, cx));
+    nimbra.update(cx, |nimbra, cx| nimbra.schedule_send(now, false, cx));
     cx.run_until_parked();
     assert!(nimbra.read_with(cx, |nimbra, _| nimbra.compose.is_none()));
     wait(cx, Duration::from_secs(20));
@@ -1924,7 +1925,7 @@ fn an_expired_sign_in_keeps_the_mail_kept_on_this_computer() {
         .unwrap()
         .save("kept-mark", &7u32)
         .unwrap();
-    // Google ended the sign-in (Sign out on another device revoked it, say).
+    // Google ended the sign-in.
     let expired = anyhow::Error::new(mail::SignedOut {
         account: ids[0].clone(),
     });

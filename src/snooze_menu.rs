@@ -1728,7 +1728,7 @@ impl Nimbra {
     fn send_later_picked(&mut self, at: i64, cx: &mut Context<Self>) {
         self.snooze_window = None;
         if at > super::composer::now_ms() {
-            self.schedule_send(at, cx);
+            self.schedule_send(at, false, cx);
         }
     }
 
