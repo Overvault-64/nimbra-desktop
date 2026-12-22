@@ -539,6 +539,10 @@ impl Nimbra {
                 if shows {
                     cx.update(crate::show_main_window);
                 }
+                #[cfg(target_os = "windows")]
+                if matches!(event, Event::Tray(crate::tray::Clicked::Toggle)) {
+                    cx.update(crate::toggle_main_window);
+                }
                 if this
                     .update(cx, |this, cx| this.on_system_event(event, cx))
                     .is_err()
@@ -553,6 +557,8 @@ impl Nimbra {
     pub(super) fn on_system_event(&mut self, event: Event, cx: &mut Context<Self>) {
         match event {
             Event::Tray(crate::tray::Clicked::Open) => {}
+            #[cfg(target_os = "windows")]
+            Event::Tray(crate::tray::Clicked::Toggle) => {}
             Event::Tray(crate::tray::Clicked::Check) => {
                 self.reset_watches();
                 crate::integration::end_pauses();

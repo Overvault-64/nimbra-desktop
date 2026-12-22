@@ -382,6 +382,26 @@ pub(crate) fn show_main_window(cx: &mut App) {
     }
 }
 
+/// A click on the tray icon: puts the main window away when it is the one in use, else
+/// brings it to the front.
+#[cfg(target_os = "windows")]
+pub(crate) fn toggle_main_window(cx: &mut App) {
+    let put_away = MAIN_WINDOW.with(|main| main.get()).is_some_and(|handle| {
+        handle
+            .update(cx, |_, window, cx| {
+                let in_use = tray::in_use(window);
+                if in_use {
+                    tray::put_away(window, cx);
+                }
+                in_use
+            })
+            .unwrap_or(false)
+    });
+    if !put_away {
+        show_main_window(cx);
+    }
+}
+
 /// The main window's close button (the desktop's, or the app's own frame's, `csd`). On a
 /// Mac it hides the window, as ⌘W does: the Dock brings it back. Elsewhere Nimbra runs on
 /// without it, still checking for mail (`tray::keeps`), or, with that turned off, quits, the same

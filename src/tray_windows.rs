@@ -1,12 +1,14 @@
 //! Windows: Nimbra's icon in the notification area (`Shell_NotifyIconW`), on a hidden window
 //! of its own on the main thread, whose messages GPUI's loop delivers. A click on the icon
-//! opens Nimbra; a right-click shows its menu (Open Nimbra, Check for Mail, Quit Nimbra).
+//! opens Nimbra, or puts it away while its window is the one in use (`in_use`); a
+//! right-click shows its menu (Open Nimbra, Check for Mail, Quit Nimbra).
 //! With unread mail the icon has the taskbar button's badge (`tray_badge_windows`).
 //! When Explorer restarts, the icon is added again (`TaskbarCreated`).
 
 use std::cell::{Cell, RefCell};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION,
@@ -14,12 +16,15 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu,
-    DestroyWindow, GetCursorPos, GetSystemMetrics, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW,
-    MF_SEPARATOR, MF_STRING, PostMessageW, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON,
-    SM_CYSMICON, SetForegroundWindow, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CONTEXTMENU, WM_LBUTTONUP, WM_NULL, WNDCLASSW,
+    DestroyWindow, EnumWindows, GA_ROOTOWNER, GWL_EXSTYLE, GetAncestor, GetCursorPos,
+    GetSystemMetrics, GetWindowLongW, HICON, IMAGE_ICON, IsIconic, IsWindowVisible,
+    LR_DEFAULTCOLOR, LoadImageW, MF_SEPARATOR, MF_STRING, PostMessageW, RegisterClassW,
+    RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SetForegroundWindow, TPM_NONOTIFY,
+    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP,
+    WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL, WNDCLASSW, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
-use windows::core::{HSTRING, PCWSTR, w};
+use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
 use super::Clicked;
 use crate::integration::{Event, post};
@@ -55,6 +60,9 @@ thread_local! {
     static UNREAD: RefCell<(u32, String)> = const { RefCell::new((0, String::new())) };
     /// The message Explorer broadcasts when the taskbar is made again.
     static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) };
+    /// The button was pressed a second time in a double click: letting go of it is no click
+    /// of its own, which would undo the first.
+    static DOUBLE_CLICK: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Shows the icon. False when Windows would not take it.
@@ -220,6 +228,54 @@ unsafe fn app_icon(count: u32) -> HICON {
     }
 }
 
+/// Whether `window`, or one it owns, is the one last used: the topmost of the apps'
+/// windows. Which one is active does not say it: a click on the icon has made that the
+/// taskbar.
+pub fn in_use(window: &gpui::Window) -> bool {
+    /// Keeps the first app window at `found` and stops there.
+    unsafe extern "system" fn first(window: HWND, found: LPARAM) -> BOOL {
+        // SAFETY: plain queries; `found` is `in_use`'s own, alive for the whole walk.
+        unsafe {
+            if !is_app_window(window) {
+                return true.into();
+            }
+            *(found.0 as *mut HWND) = window;
+            false.into()
+        }
+    }
+
+    let Some(window) = crate::popup::hwnd(window) else {
+        return false;
+    };
+    let mut found = HWND::default();
+    // SAFETY: windows are given from the top down, before this returns. Stopping early
+    // counts as an error.
+    unsafe {
+        let _ = EnumWindows(Some(first), LPARAM(&raw mut found as isize));
+        !found.is_invalid() && GetAncestor(found, GA_ROOTOWNER) == window
+    }
+}
+
+/// Whether a window is on the screen and an app's: not the taskbar, an overlay or a helper,
+/// and not on another virtual desktop (cloaked).
+unsafe fn is_app_window(window: HWND) -> bool {
+    // SAFETY: the caller's; plain queries, which fail for a window that is gone.
+    unsafe {
+        let style = WINDOW_EX_STYLE(GetWindowLongW(window, GWL_EXSTYLE) as u32);
+        let mut cloaked = 0u32;
+        let _ = DwmGetWindowAttribute(
+            window,
+            DWMWA_CLOAKED,
+            (&raw mut cloaked).cast(),
+            std::mem::size_of::<u32>() as u32,
+        );
+        IsWindowVisible(window).as_bool()
+            && !IsIconic(window).as_bool()
+            && cloaked == 0
+            && (style & (WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)).0 == 0
+    }
+}
+
 /// The menu at the pointer; what was picked.
 unsafe fn show_menu(window: HWND, anchor: WPARAM) {
     let picked = LABELS.with(|labels| {
@@ -280,8 +336,12 @@ unsafe extern "system" fn window_proc(
     if message == CALLBACK {
         // Version 4: the event is in the low word.
         match (lparam.0 & 0xffff) as u32 {
-            // A click, or Enter or Space on the icon from the keyboard.
-            WM_LBUTTONUP | NIN_KEYSELECT => post(Event::Tray(Clicked::Open)),
+            WM_LBUTTONDBLCLK => DOUBLE_CLICK.with(|d| d.set(true)),
+            WM_LBUTTONUP if DOUBLE_CLICK.with(Cell::take) => {}
+            WM_LBUTTONUP => post(Event::Tray(Clicked::Toggle)),
+            // Enter or Space on the icon from the keyboard: Enter can send it twice, so it
+            // only opens.
+            NIN_KEYSELECT => post(Event::Tray(Clicked::Open)),
             // SAFETY: on the main thread, with this window.
             WM_CONTEXTMENU => unsafe { show_menu(window, wparam) },
             _ => {}
