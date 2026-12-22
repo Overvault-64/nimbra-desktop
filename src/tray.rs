@@ -40,10 +40,13 @@ mod platform {
     }
 }
 
-/// What was clicked: the icon (Open) or an item of its menu.
+/// What was clicked: the icon (Toggle on Windows, else Open) or an item of its menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Clicked {
     Open,
+    /// Opens Nimbra, or sends it back to the tray while its window is in the taskbar.
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    Toggle,
     Check,
     Quit,
 }

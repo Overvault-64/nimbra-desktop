@@ -1,6 +1,7 @@
 //! Windows: Nimbra's icon in the notification area (`Shell_NotifyIconW`), on a hidden window
 //! of its own on the main thread, whose messages GPUI's loop delivers. A click on the icon
-//! opens Nimbra; a right-click shows its menu (Open Nimbra, Check for Mail, Quit Nimbra).
+//! opens Nimbra, or puts it away while its window is in the taskbar; a right-click shows its
+//! menu (Open Nimbra, Check for Mail, Quit Nimbra).
 //! With unread mail the icon has the taskbar button's badge (`tray_badge_windows`).
 //! When Explorer restarts, the icon is added again (`TaskbarCreated`).
 
@@ -17,7 +18,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DestroyWindow, GetCursorPos, GetSystemMetrics, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW,
     MF_SEPARATOR, MF_STRING, PostMessageW, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON,
     SM_CYSMICON, SetForegroundWindow, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CONTEXTMENU, WM_LBUTTONUP, WM_NULL, WNDCLASSW,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CONTEXTMENU, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL,
+    WNDCLASSW,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -55,6 +57,9 @@ thread_local! {
     static UNREAD: RefCell<(u32, String)> = const { RefCell::new((0, String::new())) };
     /// The message Explorer broadcasts when the taskbar is made again.
     static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) };
+    /// The button was pressed a second time in a double click: letting go of it is no click
+    /// of its own, which would undo the first.
+    static DOUBLE_CLICK: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Shows the icon. False when Windows would not take it.
@@ -280,8 +285,12 @@ unsafe extern "system" fn window_proc(
     if message == CALLBACK {
         // Version 4: the event is in the low word.
         match (lparam.0 & 0xffff) as u32 {
-            // A click, or Enter or Space on the icon from the keyboard.
-            WM_LBUTTONUP | NIN_KEYSELECT => post(Event::Tray(Clicked::Open)),
+            WM_LBUTTONDBLCLK => DOUBLE_CLICK.with(|d| d.set(true)),
+            WM_LBUTTONUP if DOUBLE_CLICK.with(Cell::take) => {}
+            WM_LBUTTONUP => post(Event::Tray(Clicked::Toggle)),
+            // Enter or Space on the icon from the keyboard: Enter can send it twice, so it
+            // only opens.
+            NIN_KEYSELECT => post(Event::Tray(Clicked::Open)),
             // SAFETY: on the main thread, with this window.
             WM_CONTEXTMENU => unsafe { show_menu(window, wparam) },
             _ => {}

@@ -244,23 +244,30 @@ pub fn set_visible(window: &gpui::Window, visible: bool) {
     }
 }
 
+/// The window's own handle.
+#[cfg(target_os = "windows")]
+fn hwnd(window: &gpui::Window) -> Option<windows::Win32::Foundation::HWND> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+        RawWindowHandle::Win32(handle) => {
+            Some(windows::Win32::Foundation::HWND(handle.hwnd.get() as *mut _))
+        }
+        _ => None,
+    }
+}
+
 /// On Windows a window is hidden only to the tray (`tray::put_away`), and out of the
 /// taskbar with it. Shown, it comes back, restored if minimized and brought to the front,
 /// as after a click on a notification.
 #[cfg(target_os = "windows")]
 pub fn set_visible(window: &gpui::Window, visible: bool) {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
         IsIconic, IsWindowVisible, SW_HIDE, SW_RESTORE, SW_SHOW, ShowOwnedPopups, ShowWindow,
     };
-    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+    let Some(hwnd) = hwnd(window) else {
         return;
     };
-    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
-        return;
-    };
-    let hwnd = HWND(handle.hwnd.get() as *mut _);
     // SAFETY: the live window's own handle, on the main thread.
     unsafe {
         if !visible {
@@ -332,7 +339,16 @@ pub fn is_visible(window: &gpui::Window) -> bool {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+/// The window is in the taskbar, minimized or not: not hidden to the tray (`set_visible`).
+#[cfg(target_os = "windows")]
+pub fn is_visible(window: &gpui::Window) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+
+    // SAFETY: the live window's own handle, on the main thread.
+    hwnd(window).is_none_or(|hwnd| unsafe { IsWindowVisible(hwnd) }.as_bool())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn is_visible(_window: &gpui::Window) -> bool {
     true
 }

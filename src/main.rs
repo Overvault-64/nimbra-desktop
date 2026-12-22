@@ -338,6 +338,25 @@ pub(crate) fn show_main_window(cx: &mut App) {
     }
 }
 
+/// A click on the tray icon (Windows): puts the main window away while it is in the taskbar,
+/// even covered or minimized, else shows it.
+pub(crate) fn toggle_main_window(cx: &mut App) {
+    let put_away = MAIN_WINDOW.with(|main| main.get()).is_some_and(|handle| {
+        handle
+            .update(cx, |_, window, cx| {
+                let out = blur::is_visible(window);
+                if out {
+                    tray::put_away(window, cx);
+                }
+                out
+            })
+            .unwrap_or(false)
+    });
+    if !put_away {
+        show_main_window(cx);
+    }
+}
+
 /// The main window's close button (the desktop's, or the app's own frame's, `csd`). On a
 /// Mac it hides the window, as ⌘W does: the Dock brings it back. Elsewhere it goes to the
 /// tray when there is one (`tray`), still checking for mail, and otherwise quits, the same

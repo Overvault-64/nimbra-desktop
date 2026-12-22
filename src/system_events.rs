@@ -531,6 +531,8 @@ impl Nimbra {
                 // The window may be hidden (⌘W): brought back before it is acted in.
                 if shows {
                     cx.update(crate::show_main_window);
+                } else if matches!(event, Event::Tray(crate::tray::Clicked::Toggle)) {
+                    cx.update(crate::toggle_main_window);
                 }
                 if this
                     .update(cx, |this, cx| this.on_system_event(event, cx))
@@ -545,7 +547,7 @@ impl Nimbra {
 
     pub(super) fn on_system_event(&mut self, event: Event, cx: &mut Context<Self>) {
         match event {
-            Event::Tray(crate::tray::Clicked::Open) => {}
+            Event::Tray(crate::tray::Clicked::Open | crate::tray::Clicked::Toggle) => {}
             Event::Tray(crate::tray::Clicked::Check) => {
                 self.reset_watches();
                 crate::integration::end_pauses();
