@@ -42,15 +42,21 @@ mod platform {
     }
 }
 
+#[cfg(target_os = "windows")]
+pub use platform::in_use;
+
 /// The id of the notification that Nimbra runs on without a window (`notify`): not about any
 /// mail, so a click on it only brings the window back.
 #[cfg(target_os = "linux")]
 pub const STILL_RUNNING: &str = "still-running";
 
-/// What was clicked: the icon (Open) or an item of its menu.
+/// What was clicked: the icon (Toggle on Windows, else Open) or an item of its menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Clicked {
     Open,
+    /// Opens Nimbra, or sends it back to the tray while its window is the one in use.
+    #[cfg(target_os = "windows")]
+    Toggle,
     Check,
     Quit,
 }
